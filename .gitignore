@@ -1,0 +1,23 @@
+# Python and local development
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.vscode/
+.idea/
+.env
+.env.*
+!.env.example
+
+# Local photographs, generated results and batch reports
+/bad jpeg/
+/good jpeg/
+*.[jJ][pP][gG]
+*.[jJ][pP][eE][gG]
+*.[pP][nN][gG]
+jpeg_fixer_raport_*.csv

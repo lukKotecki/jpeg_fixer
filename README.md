@@ -1,0 +1,124 @@
+# JPEG Fixer
+
+English | [Polski](README.pl.md)
+
+JPEG Fixer is an experimental Windows application for comparing attempts to reconstruct damaged JPEG photographs. It works locally and does not upload images.
+
+**Keep the originals.** Reconstruction is approximate: it can miss damage, introduce artifacts or make an image worse. Missing data cannot be recovered reliably. Inspect every result before relying on it.
+
+## Language
+
+The interface currently starts in Polish. Use the **English / Polski** selector at the top, between **Cofnij** and **Zapisz wynik**, to switch languages without losing edits. The choice lasts until the application is closed. Batch reports use the language selected when processing starts.
+
+## Getting started
+
+Install Python 3.10 or later with Tkinter support. The project was tested on Windows with Python 3.15.3. In a terminal opened in the project directory, run:
+
+```powershell
+python -m pip install -r requirements.txt
+python app.py
+```
+
+Choose **Open image** or **Open folder**. The application analyzes the image and shows a reconstruction attempt alongside the original. Select a result and alignment method above the previews; band editing and zoom controls are below them. The arrows beside the folder button navigate between photos and the counter shows the current position.
+
+Use **Save result** to create a separate file. By default it is a JPEG with the same extension as the original. Choose PNG by entering a `.png` extension.
+
+### Reference image
+
+Open a damaged image or folder, then choose **Select reference** and select a valid JPEG from the same camera, ideally with the same settings and resolution. A reference can also be chosen when opening the damaged image fails. The application attempts to use JPEG tables from the reference while retaining the damaged image data. The reference remains selected while navigating the current folder; **Remove reference** returns to ordinary analysis. Opening another image or folder clears it. Batch repair does not use a reference.
+
+Dimensions are taken from the damaged header when available and compatible; otherwise they come from the reference. The application reports which source was used. If the original cannot be decoded, the left preview is empty and marked unavailable. Reference metadata is not copied. An ambiguous image-data start or incompatible headers cause the attempt to be rejected.
+
+Matching identifiers and sampling do not guarantee correct tables or image content: different camera settings can produce artifacts and incorrect colors. A result using reference dimensions or tables can be wrong even if it opens successfully. Both original files remain unchanged.
+
+### Batch folder repair
+
+**Repair folder** opens a form for an existing input folder and an output folder. After **Start**, progress shows the number of completed files and the current filename. An individual image can take longer to analyze, so progress may pause during that image.
+
+**Also align detected bands automatically** is off by default. When enabled, it applies the same additional contextual alignment as **Align whole image** for an individual image. The report lists changed and skipped fragments, including the stationary reference fragment. Alignment is approximate and can skip uncertain fragments or introduce artifacts.
+
+**Advanced reconstruction** runs the additional preview variant described below and is off by default. When both options are enabled, advanced reconstruction's own alignment is used and the separate contextual whole-image alignment is skipped; they are different algorithms. The report lists aligned bands, color corrections and interpolated rows. An image without detected band boundaries can still be saved if a clearly empty section is identified and interpolated. Results with interpolated rows are marked with a warning.
+
+Results are written as processing proceeds, with an `_auto` suffix and the original JPEG extension. A CSV report is saved in the output folder. **Stop** finishes the current image but does not start another, retaining a partial report. Closing the form during processing also requests a stop; the form can be closed after the current image finishes.
+
+After completion or stopping, **Show report** displays each file's status, output path and details. Selecting a row shows the full description. A filter shows errors, warnings, skipped and unprocessed files. Results saved despite detected limitations or possible loss of detail are marked as saved with a warning; the CSV also lists unprocessed files. A saved result is not proof of a successful reconstruction. Inspect all results, including those without warnings.
+
+Files with no detected bands are normally skipped, except for the advanced interpolation case above. Existing outputs are not overwritten. Errors and limitations are recorded in the report. Only the selected folder is processed, not subfolders. Use a separate output folder to avoid processing prior results again.
+
+### Advanced reconstruction
+
+Select **Advanced** under **Compare results**. Processing runs locally and can take longer. The resulting variant can be compared and saved; it is calculated from the automatic repair, not from manual edits.
+
+The algorithm compares structure at detected band boundaries and searches both directions with single-pixel precision, up to 2,048 pixels and at most 40% of image width. Neighboring matching bands can move together. Uncertain or repetitive matches are skipped. It also cautiously adjusts colors at similar boundaries and can interpolate short, visibly empty rows between similar sections.
+
+Interpolation **invents approximate content** from surrounding pixels; it does not recover the original data. The algorithm can miss damage, alter a correct region or worsen the image. Better results and recovery of missing detail are not guaranteed. Compare the variants and keep the original.
+
+### Manual shifting
+
+Click a detected band in either preview or select it from the list. Dashed lines on the original mark detected boundaries. Drag a band or move the slider; the result is recalculated when released. You can also enter an exact pixel offset and press **Apply**. Negative values shift left and positive values right in the original JPEG data orientation. With EXIF rotation, movement may appear vertical. Dragging shows an approximate preview before recalculation.
+
+Hover over **?** beside the selection controls, or focus it with Tab, for mouse instructions.
+
+Manual editing selects **detected bands** by default. **Bands: detected / small** switches between detected bands and fragments of up to 32 rows without changing the automatic correction; earlier manual boundaries are retained. Switching does not change the current selection. Hold **Ctrl** and left-click another fragment to add or deselect it. Disjoint selections are supported. Manual shifts and **Align selection** affect only selected ranges while preserving their existing relative shifts.
+
+Hold the **right mouse button** and drag over either preview to select entire image rows across one or more bands. The selection on the original is shown with a yellow pattern. Drag in either direction, then move the selection by dragging with the left button, using the slider or entering a value. EXIF rotation can make rows appear vertical.
+
+Alternatively, hold **Shift** and left-drag to select a range. **Shift + click** selects rows from the last selection anchor to the clicked point; subsequent Shift-clicks keep that anchor. Without an earlier selection, one row is selected.
+
+Hold **Ctrl** while right-dragging, or use **Ctrl + Shift** while left-dragging, to toggle the dragged rows: unselected rows are added and selected rows are deselected. The yellow outline marks the active range and blue outlines mark others. The **Top/Bottom** controls resize only the active range. The slider value refers to the active band, and changing it shifts all selected ranges by the same amount.
+
+**Align selection** compares available rows on both sides of each selected range and looks for matching image structure. The first or last band can be aligned to its sole neighbor. Each continuous range moves as a unit; disjoint ranges are analyzed separately and other rows remain unchanged.
+
+**Align whole image** works independently of the selection. It considers detected boundaries as well as boundaries and shifts created manually, and groups adjacent matching fragments. The reference is the group with the most manually edited rows or, if none were edited, the largest group. Alignment proceeds outward in both directions. If a connection to a neighbor is uncertain, subsequent fragments on that side are skipped until another manually edited fragment can serve as a new reference.
+
+Both buttons protect manually shifted rows: subsequent automatic corrections cannot move them more than 10% of image width, rounded down to whole pixels, from their last manual position. Matches beyond the limit are skipped. A later manual change establishes a new reference position for the edited rows. Undo also restores the previous references; they are cleared when opening another image or reloading the current one.
+
+The **Auto** checkbox beside **Align whole image** is enabled by default. After each manual shift, it runs the same whole-image alignment as the button. The same references and manual-edit limit apply, so manually shifted rows can also be corrected within that limit. Turn **Auto** off to apply only the manual movement. One undo reverses both the movement and its automatic corrections. If an error occurs, neither part of the operation is applied.
+
+Both alignment operations search in either direction, up to approximately 40% of image width or 2,048 pixels. They do not require a uniform margin. Uniform or conflicting regions may be skipped; results are approximate and do not restore missing data. Shifted pixels wrap around the opposite edge. EXIF rotation can make the shift appear vertical. The number of changed and skipped fragments appears above the previews. These operations change the manual variant, can be undone and should be checked before saving.
+
+**Top +/−** and **Bottom +/−** expand or shrink the active selection by exactly one pixel row. A selection can begin or end inside a detected band. Only selected rows change when moved; their earlier relative shifts remain intact. Clicking without dragging selects one current band. Boundaries refer to JPEG data rows, so EXIF rotation can make “top” and “bottom” appear at the sides. Blue lines indicate manually created boundaries.
+
+**+**, **−** and **Fit**, to the right of the selection controls, zoom both previews; the mouse wheel over an image can also be used. In a narrow window the selection description moves below the buttons. Maximum zoom is 32 times the fitted size, potentially less for large images because of the preview-size limit. Scrollbars and middle-button panning are available when zoomed in.
+
+Multiple bands can be edited in sequence; the manual variant initially uses the automatic shifts. **Ctrl+Z** or **Undo** reverses the last manual movement or automatic alignment, up to 100 changes. Selection and zoom are not undone. Opening another image or reloading the current one clears undo history. Saving uses the selected variant without selection overlays.
+
+## Limitations
+
+The automatic method attempts to correct brightness and color coefficients before JPEG decoding, then aligns bands using edge similarity. It also detects clear horizontal displacement without a mean brightness change by comparing neighboring rows at block boundaries. This is a heuristic and can miss damage. Coefficient correction supports only certain 8-bit sequential JPEGs without restart markers. Other files receive pixel correction only, which is reported in the application and batch report. Invalid Huffman codes may require approximate interpretation; the application reports their count and the result can contain further artifacts.
+
+This is not a full equivalent of JAR or a guarantee of lossless repair. It can miss damage or incorrectly alter a valid region. Reference-based header reconstruction supports only certain sequential three-channel 8-bit JPEGs with one scan, no restart markers, a preserved compatible scan header and an end marker. RAW files are not supported. Shifts wrap pixels around band edges, and colors can be inaccurate. Missing data cannot be recovered.
+
+JPEG output is re-encoded with lossy compression (quality 95, no chroma subsampling); PNG avoids additional lossy compression. Inspect the results and keep the originals. Output files do not retain the original photograph's metadata. A valid photograph of another scene cannot restore missing data; an intact copy of the same file is the best source.
+
+## Tests
+
+After installing the requirements, run from the project directory:
+
+```powershell
+python -m unittest -q
+```
+
+GUI tests need an available graphical display. They are skipped when Tkinter cannot open a window.
+
+## Publishing to GitHub
+
+[`.gitignore`](.gitignore) excludes local photo folders, JPEG and PNG files, application reports and common Python environment files. It does not protect files uploaded manually through a browser or remove files already tracked by Git. Always review the files staged for publication and make sure they contain no private data.
+
+If this directory is not yet a Git repository, run:
+
+```powershell
+git init
+git add .
+git status --short
+git commit -m "Initial commit"
+git branch -M main
+git remote add origin https://github.com/YOUR_USERNAME/YOUR_REPOSITORY.git
+git push -u origin main
+```
+
+Replace the URL with that of your empty repository. Documentation images are also ignored by default; add them deliberately only after checking rights and metadata.
+
+## License
+
+Copyright (c) 2026 mojestrony.pl. This project is available under the [GNU Affero General Public License, version 3 only](LICENSE) (AGPL-3.0-only). Commercial use is permitted under the AGPL terms. For different terms, contact the copyright holder, mojestrony.pl, to discuss a [separate commercial license](LICENSE-COMMERCIAL.md). Dependencies have their own licenses.
