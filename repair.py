@@ -28,6 +28,7 @@ class Result:
     dc_invalid_codes: int = 0
     reference_note: str | None = None
     original_available: bool = True
+    transposed: bool = False
 
 
 @dataclass
@@ -53,7 +54,8 @@ def image_orientation(result: Result) -> int:
     if result.exif:
         exif.load(result.exif)
     orientation = exif.get(274, 1)
-    return orientation if orientation in range(1, 9) else 1
+    orientation = orientation if orientation in range(1, 9) else 1
+    return (5, 6, 7, 8, 1, 2, 3, 4)[orientation - 1] if result.transposed else orientation
 
 
 def _boundaries(pixels: np.ndarray) -> list[int]:
@@ -78,6 +80,16 @@ def _boundaries(pixels: np.ndarray) -> list[int]:
         else:
             result.append((y, score, displaced))
     return [y for y, _, _ in result]
+
+
+def _orientation_score(pixels: np.ndarray, boundaries: list[int]) -> tuple[float, float]:
+    displaced = 0
+    for y in boundaries:
+        above = pixels[y - 3:y - 1, :, 0].astype(np.int16).mean(axis=0)
+        below = pixels[y + 1:y + 3, :, 0].astype(np.int16).mean(axis=0)
+        displaced += _displaced_boundary(above, below)
+    candidates = max(1, pixels.shape[0] // 8)
+    return displaced / candidates, len(boundaries) / candidates
 
 
 def _best_shift(above: np.ndarray, below: np.ndarray) -> int:
@@ -568,7 +580,7 @@ def manual_repair(result: Result, shifts: list[int],
             difference = shift - original_shift
             if difference:
                 pixels[start:end] = np.roll(pixels[start:end], difference, axis=1)
-    return _to_rgb(pixels, result.exif)
+    return _to_rgb(pixels.swapaxes(0, 1) if result.transposed else pixels, result.exif)
 
 
 def _read_pixels(data: bytes) -> tuple[np.ndarray, bytes]:
@@ -581,7 +593,9 @@ def _read_pixels(data: bytes) -> tuple[np.ndarray, bytes]:
         return np.array(image.convert("YCbCr"), dtype=np.uint8), exif
 
 
-def repair(path: Path, reference: Path | None = None) -> Result:
+def repair(path: Path, reference: Path | None = None, *, band_orientation: str = "auto") -> Result:
+    if band_orientation not in ("auto", "horizontal", "vertical"):
+        raise ValueError("Nieprawidłowa orientacja pasów.")
     data = path.read_bytes()
     reference_note = None
     original_available = True
@@ -619,7 +633,29 @@ def repair(path: Path, reference: Path | None = None) -> Result:
         dc_rows = []
         dc_error = str(error)
 
-    boundaries = sorted(set(_boundaries(base_pixels) + dc_rows))
+    exif_data = Image.Exif()
+    if exif:
+        exif_data.load(exif)
+    exif_orientation = exif_data.get(274, 1)
+    if exif_orientation not in range(1, 9):
+        exif_orientation = 1
+    horizontal_boundaries = sorted(set(_boundaries(base_pixels) + dc_rows))
+    vertical_pixels = base_pixels.swapaxes(0, 1)
+    vertical_boundaries = _boundaries(vertical_pixels) if band_orientation == "auto" else []
+    if band_orientation == "auto":
+        horizontal_score = _orientation_score(base_pixels, horizontal_boundaries)
+        vertical_score = _orientation_score(vertical_pixels, vertical_boundaries)
+        transposed = vertical_score > horizontal_score
+    else:
+        transposed = (band_orientation == "vertical") == (exif_orientation <= 4)
+        if transposed:
+            vertical_boundaries = _boundaries(vertical_pixels)
+    if transposed:
+        base_pixels = vertical_pixels
+        pixels = pixels.swapaxes(0, 1)
+        boundaries = vertical_boundaries
+    else:
+        boundaries = horizontal_boundaries
     color, _ = _correct(base_pixels, boundaries, False)
     aligned, shifts = _correct(pixels, boundaries, True)
 
@@ -628,8 +664,11 @@ def repair(path: Path, reference: Path | None = None) -> Result:
                 | (pixels[y : min(y + 16, len(pixels)), :, 0] >= 254)) > 0.1
         for y in boundaries
     )
+    color_output = color.swapaxes(0, 1) if transposed else color
+    aligned_output = aligned.swapaxes(0, 1) if transposed else aligned
+    aligned_image = _to_rgb(aligned_output, exif)
     original = (_to_rgb(original_pixels, exif) if original_available
-                else Image.new("RGB", (pixels.shape[1], pixels.shape[0]), "#242424"))
-    return Result(original, _to_rgb(color, exif), _to_rgb(aligned, exif),
+                else Image.new("RGB", aligned_image.size, "#242424"))
+    return Result(original, _to_rgb(color_output, exif), aligned_image,
                   boundaries, shifts, clipped, pixels, exif, dc_rows, dc_error, dc_invalid_codes,
-                  reference_note, original_available)
+                  reference_note, original_available, transposed)

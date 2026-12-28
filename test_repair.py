@@ -2,18 +2,89 @@ import tempfile
 import unittest
 from io import BytesIO
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 from PIL import Image, ImageOps
 
 from repair import (Result, _advanced_neighbor_shift, _best_shift, _boundaries, _correct,
-                    advanced_repair, align_ranges, align_segments,
+                    advanced_repair, align_ranges, align_segments, image_orientation,
                     manual_repair, repair, shift_segments)
 from jpeg_dc import UnsupportedJPEG, _parse
 from jpeg_header import rebuild_header
 
 
 class RepairTests(unittest.TestCase):
+    def test_band_detection_orientation_and_exif(self):
+        pixels = np.full((96, 128, 3), 60, dtype=np.uint8)
+        pixels[:, 64:] = 190
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "photo.jpg"
+            for exif_orientation in range(1, 9):
+                image = Image.fromarray(pixels)
+                exif = image.getexif()
+                exif[274] = exif_orientation
+                image.save(path, quality=100, subsampling=0, exif=exif)
+                display_axis = "vertical" if exif_orientation <= 4 else "horizontal"
+                other_axis = "horizontal" if display_axis == "vertical" else "vertical"
+                with patch("repair.correct_dc", return_value=(b"", [], 0)):
+                    for mode in ("auto", display_axis, other_axis):
+                        with self.subTest(exif=exif_orientation, mode=mode):
+                            result = repair(path, band_orientation=mode)
+                            expected_transposed = mode != other_axis
+                            self.assertEqual(result.transposed, expected_transposed)
+                            self.assertEqual(bool(result.boundaries), expected_transposed)
+                            self.assertEqual(image_orientation(result) > 4,
+                                             (display_axis if expected_transposed else other_axis) == "vertical")
+                            self.assertEqual(result.original.size, result.aligned.size)
+                            np.testing.assert_array_equal(
+                                np.asarray(result.aligned),
+                                np.asarray(manual_repair(result, result.shifts)))
+
+    def test_auto_detects_horizontal_bands_and_rejects_invalid_mode(self):
+        pixels = np.full((96, 128, 3), 60, dtype=np.uint8)
+        pixels[48:] = 190
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "photo.jpg"
+            Image.fromarray(pixels).save(path, quality=100, subsampling=0)
+            with patch("repair.correct_dc", return_value=(b"", [], 0)):
+                result = repair(path)
+            self.assertFalse(result.transposed)
+            self.assertIn(48, result.boundaries)
+            with self.assertRaisesRegex(ValueError, "orientacja"):
+                repair(path, band_orientation="diagonal")
+
+    def test_vertical_band_displacement_is_corrected_and_can_be_edited(self):
+        rng = np.random.default_rng(42)
+        pixels = np.full((1024, 64, 3), 128, dtype=np.uint8)
+        pixels[:, :, 0] = rng.integers(30, 200, (1024, 1), dtype=np.uint8)
+        pixels[:, 32:] = np.roll(pixels[:, 32:], 40, axis=0)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "photo.jpg"
+            path.write_bytes(b"fixture")
+            for orientation in range(1, 9):
+                exif = Image.Exif()
+                exif[274] = orientation
+                with self.subTest(exif=orientation), \
+                        patch("repair._read_pixels", return_value=(pixels, exif.tobytes())), \
+                        patch("repair.correct_dc", return_value=(b"", [], 0)):
+                    result = repair(path)
+                    self.assertTrue(result.transposed)
+                    self.assertEqual(result.boundaries, [32])
+                    self.assertEqual(result.shifts, [-40])
+                    corrected = np.asarray(result.aligned)
+                    displayed = np.asarray(result.original)
+                    self.assertLess(np.abs(corrected.astype(int) - displayed.astype(int)).mean(), 50)
+                    np.testing.assert_array_equal(corrected, np.asarray(manual_repair(result, [-40])))
+                    aligned, _, shifts, changed, _ = align_ranges(
+                        result.original, image_orientation(result), [0, 32, 64], [0, 0],
+                        [(0, 64)], [32], "context", 0, whole_image=True)
+                    self.assertEqual((shifts, changed), ([0, -40], 1))
+                    np.testing.assert_array_equal(np.asarray(aligned), corrected)
+                    edited = manual_repair(result, [0])
+                    self.assertGreater(np.abs(np.asarray(edited, dtype=int) - corrected).mean(), 10)
+                    self.assertEqual(advanced_repair(result).image.size, result.original.size)
+
     def test_whole_image_aligns_other_bands_to_manual_reference(self):
         rng = np.random.default_rng(42)
         row = rng.integers(30, 200, (1024, 1), dtype=np.uint8)

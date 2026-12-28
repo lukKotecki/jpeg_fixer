@@ -66,6 +66,8 @@ For later launches, open PowerShell in the same project directory and run only t
 
 Choose **Open image** or **Open folder**. The application analyzes the image and shows a reconstruction attempt alongside the original. Select a result and alignment method above the previews; band editing and zoom controls are below them. The arrows beside the folder button navigate between photos and the counter shows the current position.
 
+Under **Alignment — band orientation**, choose **Automatic**, **Horizontal**, or **Vertical** relative to the displayed image after EXIF rotation. Automatic detection compares both axes heuristically and can be wrong; the chosen orientation is reported after analysis. Changing it reanalyzes the image and asks for confirmation before discarding manual edits and undo history. The choice remains active when navigating between images.
+
 Use **Save result** to create a separate file. By default it is a JPEG with the same extension as the original. Choose PNG by entering a `.png` extension.
 
 ### Reference image
@@ -81,6 +83,8 @@ Matching identifiers and sampling do not guarantee correct tables or image conte
 **Repair folder** opens a form for an existing input folder and an output folder. After **Start**, progress shows the number of completed files and the current filename. An individual image can take longer to analyze, so progress may pause during that image.
 
 ![Batch folder repair form](docs/screenshots/batch-en.png)
+
+The form has a separate automatic, horizontal, or vertical band orientation setting. It affects detection and repair of every image even when additional alignment is off; the report records the orientation used. The setting is locked during processing.
 
 **Also align detected bands automatically** is off by default. When enabled, it applies the same additional contextual alignment as **Align whole image** for an individual image. The report lists changed and skipped fragments, including the stationary reference fragment. Alignment is approximate and can skip uncertain fragments or introduce artifacts.
 
@@ -102,7 +106,9 @@ Interpolation **invents approximate content** from surrounding pixels; it does n
 
 ### Manual shifting
 
-Click a detected band in either preview or select it from the list. Dashed lines on the original mark detected boundaries. Drag a band or move the slider; the result is recalculated when released. You can also enter an exact pixel offset and press **Apply**. Negative values shift left and positive values right in the original JPEG data orientation. With EXIF rotation, movement may appear vertical. Dragging shows an approximate preview before recalculation.
+Click a detected band in either preview or select it from the list. Dashed lines on the original mark detected boundaries. Drag a band or move the slider; the result is recalculated when released. You can also enter an exact pixel offset and press **Apply**. Bands move along their axis; the sign of the shift depends on the working data orientation and EXIF rotation. Dragging shows an approximate preview before recalculation.
+
+In the descriptions below, “rows” and “width” refer to the working axes: for bands displayed vertically, they correspond to image columns and height. The **Top/Bottom** controls adjust selection ends along those axes and can therefore correspond to the sides of the image.
 
 Hover over **?** beside the selection controls, or focus it with Tab, for mouse instructions.
 
@@ -122,9 +128,9 @@ Both buttons protect manually shifted rows: subsequent automatic corrections can
 
 The **Auto** checkbox beside **Align whole image** is enabled by default. After each manual shift, it runs the same whole-image alignment as the button. The same references and manual-edit limit apply, so manually shifted rows can also be corrected within that limit. Turn **Auto** off to apply only the manual movement. One undo reverses both the movement and its automatic corrections. If an error occurs, neither part of the operation is applied.
 
-Both alignment operations search in either direction, up to approximately 40% of image width or 2,048 pixels. They do not require a uniform margin. Uniform or conflicting regions may be skipped; results are approximate and do not restore missing data. Shifted pixels wrap around the opposite edge. EXIF rotation can make the shift appear vertical. The number of changed and skipped fragments appears above the previews. These operations change the manual variant, can be undone and should be checked before saving.
+Both alignment operations search in either direction, up to approximately 40% of the band length or 2,048 pixels. They do not require a uniform margin. Uniform or conflicting regions may be skipped; results are approximate and do not restore missing data. Shifted pixels wrap around the opposite edge. The number of changed and skipped fragments appears above the previews. These operations change the manual variant, can be undone and should be checked before saving.
 
-**Top +/−** and **Bottom +/−** expand or shrink the active selection by exactly one pixel row. A selection can begin or end inside a detected band. Only selected rows change when moved; their earlier relative shifts remain intact. Clicking without dragging selects one current band. Boundaries refer to JPEG data rows, so EXIF rotation can make “top” and “bottom” appear at the sides. Blue lines indicate manually created boundaries.
+**Top +/−** and **Bottom +/−** expand or shrink the active selection by exactly one pixel row in the working orientation. A selection can begin or end inside a detected band. Only selected rows change when moved; their earlier relative shifts remain intact. Clicking without dragging selects one current band. “Top” and “bottom” can appear at the sides. Blue lines indicate manually created boundaries.
 
 **+**, **−** and **Fit**, to the right of the selection controls, zoom both previews; the mouse wheel over an image can also be used. In a narrow window the selection description moves below the buttons. Maximum zoom is 32 times the fitted size, potentially less for large images because of the preview-size limit. Scrollbars and middle-button panning are available when zoomed in.
 

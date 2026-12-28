@@ -122,6 +122,55 @@ class BandInteractionTests(unittest.TestCase):
         app.update()
         return app
 
+    def test_orientation_selector_confirms_reset_and_localizes(self):
+        app = self.make_app()
+        app.files = [Path("photo.jpg")]
+        app.undo_stack.append(([], [], []))
+        app.orientation_selector.current(2)
+        with patch("app.messagebox.askyesno", return_value=False), patch.object(app, "load") as load:
+            app.change_band_orientation()
+            load.assert_not_called()
+        self.assertEqual(app.band_orientation, "auto")
+        self.assertEqual(app.orientation_selector.current(), 0)
+        app.undo_stack.clear()
+        app.manual_shifts[0] += 1
+        app.orientation_selector.current(2)
+        with patch("app.messagebox.askyesno", return_value=False) as confirm, patch.object(app, "load"):
+            app.change_band_orientation()
+            confirm.assert_called_once()
+        app.orientation_selector.current(2)
+        with patch("app.messagebox.askyesno", return_value=True), patch.object(app, "load") as load:
+            app.change_band_orientation()
+            load.assert_called_once()
+        self.assertEqual(app.band_orientation, "vertical")
+        app.language_choice.set("English")
+        app.change_language()
+        self.assertEqual(app.orientation_selector.get(), "Vertical")
+
+    def test_batch_orientation_selection_is_preserved_and_locked(self):
+        app = self.make_app()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / "output"
+            output.mkdir()
+            Image.new("RGB", (32, 32)).save(root / "photo.jpg")
+            app.run_batch()
+            app.batch_source.set(str(root))
+            app.batch_destination.set(str(output))
+            app.batch_orientation_selector.current(2)
+            app.batch_orientation_selector.event_generate("<<ComboboxSelected>>")
+            app.update()
+            app.language_choice.set("English")
+            app.change_language()
+            self.assertEqual(app.batch_orientation_selector.get(), "Vertical")
+            with patch("batch.repair", wraps=repair) as process:
+                app.start_batch()
+                self.assertEqual(str(app.batch_orientation_selector["state"]), "disabled")
+                self.wait_for(app, lambda: not app.busy)
+            process.assert_called_once_with(root / "photo.jpg", band_orientation="vertical")
+            self.assertEqual(str(app.batch_orientation_selector["state"]), "readonly")
+            app.close_batch()
+
     def test_language_defaults_to_polish_and_switching_preserves_edit_state(self):
         try:
             app = App()

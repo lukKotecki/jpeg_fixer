@@ -16,10 +16,13 @@ def batch_repair(files: list[Path], destination: Path,
                  stop_requested: Callable[[], bool] | None = None,
                  starting: Callable[[int, int, str], None] | None = None,
                  report_entry: Callable[[tuple[str, str, str, str]], None] | None = None,
-                 *, auto_align: bool = False, advanced: bool = False, language: str = "pl"
+                 *, auto_align: bool = False, advanced: bool = False, language: str = "pl",
+                 band_orientation: str = "auto"
                  ) -> tuple[Path, int, int, int]:
     if language not in ("en", "pl"):
         raise ValueError("Unsupported language")
+    if band_orientation not in ("auto", "horizontal", "vertical"):
+        raise ValueError("Nieprawidłowa orientacja pasów.")
     def tr(message, **values):
         return translate(language, message, **values)
 
@@ -48,10 +51,13 @@ def batch_repair(files: list[Path], destination: Path,
                 starting(index, len(files), path.name)
             output = destination / f"{path.stem}_auto{path.suffix}"
             try:
-                result = repair(path)
+                result = (repair(path) if band_orientation == "auto"
+                          else repair(path, band_orientation=band_orientation))
                 details = tr("Granice: {boundaries}; korekty JPEG: {dc}; przesunięcia: {shifts}",
                              boundaries=len(result.boundaries), dc=len(result.dc_rows),
                              shifts=sum(bool(s) for s in result.shifts))
+                details += tr("; orientacja pasów: {orientation}",
+                              orientation=tr("Poziome" if image_orientation(result) <= 4 else "Pionowe"))
                 if result.dc_error:
                     details += tr("; naprawa współczynników niedostępna: {error}",
                                   error=translate_detail(language, result.dc_error))

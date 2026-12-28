@@ -18,6 +18,15 @@ EN = {
     "Jasność i kolory": "Brightness and color",
     "Zaawansowana": "Advanced",
     "Wyrównanie": "Alignment",
+    "Wyrównanie — orientacja pasów": "Alignment — band orientation",
+    "Orientacja pasów:": "Band orientation:",
+    "Automatycznie": "Automatic",
+    "Poziome": "Horizontal",
+    "Pionowe": "Vertical",
+    "Zmiana orientacji": "Change orientation",
+    "Zmiana orientacji ponownie przeanalizuje zdjęcie i usunie ręczne zmiany oraz historię cofania. Kontynuować?":
+        "Changing orientation will reanalyze the image and discard manual edits and undo history. Continue?",
+    "Nieprawidłowa orientacja pasów.": "Invalid band orientation.",
     "Wyrównaj zaznaczenie": "Align selection",
     "Wyrównaj całe zdjęcie": "Align whole image",
     "Auto": "Auto",
@@ -37,15 +46,19 @@ EN = {
     "Nie wybrano pasa.": "No band selected.",
     "Powiększenie": "Zoom",
     "Dopasuj": "Fit",
-    "Lewy przycisk: przesuń pas\nPrawy przycisk: zaznacz wiersze\n"
+    "Lewy przycisk: przesuń pas\nPrawy przycisk: zaznacz zakres\n"
     "Shift + lewy: zaznacz zakres\nCtrl: dodaj lub odznacz zakres\n"
     "Kółko: powiększ lub pomniejsz\nŚrodkowy przycisk: przesuń widok":
-        "Left button: move band\nRight button: select rows\n"
+        "Left button: move band\nRight button: select a range\n"
         "Shift + left: select range\nCtrl: add or deselect a range\n"
         "Wheel: zoom in or out\nMiddle button: pan",
     "Wiersze {first}–{last} ({count} px)": "Rows {first}–{last} ({count} px)",
+    "Kolumny {first}–{last} ({count} px)": "Columns {first}–{last} ({count} px)",
     "; zaznaczono zakresów: {count}": "; selected ranges: {count}",
     "Pas {number}: wiersze {first}–{last}": "Band {number}: rows {first}–{last}",
+    "Pas {number}: kolumny {first}–{last}": "Band {number}: columns {first}–{last}",
+    " Orientacja pasów: {orientation}.": " Band orientation: {orientation}.",
+    "; orientacja pasów: {orientation}": "; band orientation: {orientation}",
     "Obrazy JPEG": "JPEG images",
     "Obraz JPEG": "JPEG image",
     "Obraz PNG": "PNG image",
@@ -133,14 +146,14 @@ EN = {
     "Zastosowano ręczne przesunięcie. Auto: wyrównano {changed}, pominięto {skipped}. Sprawdź wynik przed zapisaniem.":
         "Manual shift applied. Auto: aligned {changed}, skipped {skipped}. Check the result before saving.",
     "Brak zaznaczenia": "No selection",
-    "Zaznacz wiersze do wyrównania.": "Select rows to align.",
+    "Zaznacz zakres do wyrównania.": "Select a range to align.",
     "Automatyczne wyrównywanie całego zdjęcia...": "Aligning the whole image...",
     "Automatyczne wyrównywanie zaznaczonych pasów...": "Aligning selected bands...",
     "Nie udało się wyrównać pasów.": "Could not align the bands.",
     "Błąd wyrównania": "Alignment error",
     "Nie znaleziono pewnych przesunięć na całym zdjęciu.": "No reliable shifts were found in the image.",
-    "Nie znaleziono pewnego dopasowania zaznaczenia do sąsiednich wierszy.":
-        "No reliable match was found between the selection and neighboring rows.",
+    "Nie znaleziono pewnego dopasowania zaznaczenia do sąsiednich pasów.":
+        "No reliable match was found between the selection and neighboring bands.",
     " Przesunięcia przekraczające limit ręcznych zmian są pomijane.":
         " Shifts exceeding the manual-edit limit are skipped.",
     " Pominięte fragmenty mogą przekraczać limit ręcznych zmian.":

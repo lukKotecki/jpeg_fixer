@@ -178,6 +178,8 @@ class App(tk.Tk):
         self.batch_destination = tk.StringVar(value="")
         self.batch_auto_align = tk.BooleanVar(value=False)
         self.batch_advanced = tk.BooleanVar(value=False)
+        self.band_orientation = "auto"
+        self.batch_band_orientation = "auto"
         self.auto_whole_manual = tk.BooleanVar(value=True)
         self.batch_window: tk.Toplevel | None = None
         self.batch_exit_requested = False
@@ -253,8 +255,11 @@ class App(tk.Tk):
 
         alignment = ttk.Frame(variants, style="Surface.TFrame")
         alignment.pack(side="right", anchor="n", padx=(6, 0))
-        ttk.Label(alignment, text="Wyrównanie", style="SurfaceSection.TLabel").grid(
+        ttk.Label(alignment, text="Wyrównanie — orientacja pasów", style="SurfaceSection.TLabel").grid(
             row=0, column=0, columnspan=2, sticky="w")
+        self.orientation_selector = ttk.Combobox(alignment, state="readonly", width=13)
+        self.orientation_selector.grid(row=0, column=2, sticky="e")
+        self.orientation_selector.bind("<<ComboboxSelected>>", self.change_band_orientation)
         self.align_selection_button = ttk.Button(alignment, text="Wyrównaj zaznaczenie",
                                                   style="Alignment.TButton", command=self.auto_align)
         self.align_selection_button.grid(row=1, column=0, sticky="ew", padx=(0, 2), pady=(3, 0))
@@ -400,13 +405,14 @@ class App(tk.Tk):
     def refresh_status(self):
         self.status.set("".join(self.tr(key, **{
             name: (translate_detail(self.language, value) if name == "error"
-                   else self.tr(value) if name == "title" else value)
+                   else self.tr(value) if name in ("title", "orientation") else value)
             for name, value in values.items()}) for key, values in self._status_parts))
 
     def change_language(self, _event=None):
         self.language = "pl" if self.language_choice.get() == "Polski" else "en"
         self.title(self.tr("JPEG Fixer - eksperymentalna rekonstrukcja"))
         self.localize_widgets(self)
+        self.update_orientation_selectors()
         self.segment_button.configure(text=self.tr(
             "Pasy: małe (32 px)" if self.small_segments else "Pasy: wykryte"))
         if not self.files:
@@ -432,6 +438,38 @@ class App(tk.Tk):
         self.hide_help()
         self.show_result()
 
+    def update_orientation_selectors(self):
+        values = tuple(self.tr(key) for key in ("Automatycznie", "Poziome", "Pionowe"))
+        modes = ("auto", "horizontal", "vertical")
+        self.orientation_selector.configure(values=values)
+        self.orientation_selector.current(modes.index(self.band_orientation))
+        if self.batch_window is not None and self.batch_window.winfo_exists():
+            self.batch_orientation_selector.configure(values=values)
+            self.batch_orientation_selector.current(modes.index(self.batch_band_orientation))
+
+    def change_band_orientation(self, _event=None):
+        modes = ("auto", "horizontal", "vertical")
+        index = self.orientation_selector.current()
+        if index < 0:
+            return
+        selected = modes[index]
+        if selected == self.band_orientation:
+            return
+        automatic_shifts = [0, *self.result.shifts] if self.result is not None else []
+        has_manual_changes = (bool(self.undo_stack or self.manual_references) or any(
+            shift != automatic_shifts[bisect_right(self.result.boundaries, start)]
+            for start, shift in zip(self.manual_boundaries, self.manual_shifts)
+        )) if self.result is not None else bool(self.undo_stack)
+        if has_manual_changes and not messagebox.askyesno(
+                self.tr("Zmiana orientacji"),
+                self.tr("Zmiana orientacji ponownie przeanalizuje zdjęcie i usunie ręczne zmiany "
+                        "oraz historię cofania. Kontynuować?")):
+            self.orientation_selector.current(modes.index(self.band_orientation))
+            return
+        self.band_orientation = selected
+        if self.files:
+            self.load()
+
     def update_status_visibility(self, workspace):
         if self.status.get():
             if not self.status_label.winfo_manager():
@@ -447,7 +485,7 @@ class App(tk.Tk):
         window.transient(self)
         window.overrideredirect(True)
         ttk.Label(window, text=self.tr("Lewy przycisk: przesuń pas\n"
-                  "Prawy przycisk: zaznacz wiersze\n"
+                  "Prawy przycisk: zaznacz zakres\n"
                   "Shift + lewy: zaznacz zakres\n"
                   "Ctrl: dodaj lub odznacz zakres\n"
                   "Kółko: powiększ lub pomniejsz\n"
@@ -524,6 +562,7 @@ class App(tk.Tk):
 
     def set_busy(self, busy: bool):
         self.busy = busy
+        self.orientation_selector.configure(state="disabled" if busy else "readonly")
         for button in (self.auto_variant, self.manual_variant, self.color_variant):
             button.configure(state="disabled" if busy else "normal")
         self.advanced_variant.configure(state="normal" if self.result is not None and not busy else "disabled")
@@ -566,7 +605,9 @@ class App(tk.Tk):
             return
         assert self.result is not None
         ranges = self.selected_ranges()
-        text = self.tr("Wiersze {first}–{last} ({count} px)", first=self.selection_start,
+        key = ("Wiersze {first}–{last} ({count} px)" if self.orientation <= 4
+               else "Kolumny {first}–{last} ({count} px)")
+        text = self.tr(key, first=self.selection_start,
                        last=self.selection_end - 1, count=self.selection_end - self.selection_start)
         if len(ranges) > 1:
             text += self.tr("; zaznaczono zakresów: {count}", count=len(ranges))
@@ -754,19 +795,29 @@ class App(tk.Tk):
             frame, text="Dodatkowo wyrównaj automatycznie wykryte pasy",
             variable=self.batch_auto_align)
         self.batch_align_check.grid(row=2, column=0, columnspan=3, sticky="w", pady=(8, 2))
+        orientation_frame = ttk.Frame(frame)
+        orientation_frame.grid(row=3, column=0, columnspan=3, sticky="w", pady=2)
+        ttk.Label(orientation_frame, text="Orientacja pasów:").pack(side="left", padx=(0, 8))
+        self.batch_orientation_selector = ttk.Combobox(orientation_frame, state="readonly", width=15)
+        self.batch_orientation_selector.pack(side="left")
+        self.batch_orientation_selector.bind(
+            "<<ComboboxSelected>>", lambda _event: setattr(
+                self, "batch_band_orientation",
+                ("auto", "horizontal", "vertical")[self.batch_orientation_selector.current()]))
+        self.update_orientation_selectors()
         self.batch_advanced_check = ttk.Checkbutton(
             frame, text="Rekonstrukcja zaawansowana (może interpolować brakujące wiersze)",
             variable=self.batch_advanced)
-        self.batch_advanced_check.grid(row=3, column=0, columnspan=3, sticky="w", pady=2)
+        self.batch_advanced_check.grid(row=4, column=0, columnspan=3, sticky="w", pady=2)
         ttk.Label(frame, text="Zdjęcia bez wykrytych pasów są zwykle pomijane; wyniki nie są nadpisywane.",
-                  wraplength=560).grid(row=4, column=0, columnspan=3, sticky="w", pady=(2, 2))
+                  wraplength=560).grid(row=5, column=0, columnspan=3, sticky="w", pady=(2, 2))
         self.batch_progress = ttk.Progressbar(frame, mode="determinate", maximum=100, value=0)
-        self.batch_progress.grid(row=5, column=0, columnspan=3, sticky="ew", pady=(8, 2))
+        self.batch_progress.grid(row=6, column=0, columnspan=3, sticky="ew", pady=(8, 2))
         self.batch_progress_text = tk.StringVar(value=self.tr("Wybierz oba foldery i rozpocznij naprawę."))
         ttk.Label(frame, textvariable=self.batch_progress_text, wraplength=560).grid(
-            row=6, column=0, columnspan=3, sticky="w", pady=3)
+            row=7, column=0, columnspan=3, sticky="w", pady=3)
         buttons = ttk.Frame(frame)
-        buttons.grid(row=7, column=0, columnspan=3, sticky="e", pady=(10, 0))
+        buttons.grid(row=8, column=0, columnspan=3, sticky="e", pady=(10, 0))
         self.batch_start_button = ttk.Button(buttons, text="Rozpocznij", command=self.start_batch)
         self.batch_start_button.pack(side="left", padx=3)
         self.batch_stop_button = ttk.Button(buttons, text="Zatrzymaj", command=self.stop_batch, state="disabled")
@@ -816,9 +867,11 @@ class App(tk.Tk):
         self.batch_progress_text.set(self.tr("Ukończono: 0/{total}. Przygotowywanie...", total=len(files)))
         auto_align = self.batch_auto_align.get()
         advanced = self.batch_advanced.get()
+        self.batch_band_orientation = ("auto", "horizontal", "vertical")[self.batch_orientation_selector.current()]
         for control in (self.batch_source_entry, self.batch_destination_entry,
                         self.batch_source_button, self.batch_destination_button,
-                        self.batch_align_check, self.batch_advanced_check, self.batch_start_button):
+                        self.batch_align_check, self.batch_advanced_check, self.batch_start_button,
+                        self.batch_orientation_selector):
             control.configure(state="disabled")
         self.batch_stop_button.configure(state="normal")
         self.set_busy(True)
@@ -831,7 +884,7 @@ class App(tk.Tk):
             stop_event.is_set,
             lambda index, total, name: messages.put(("starting", index, total, name)),
             lambda entry: messages.put(("entry", entry)), auto_align=auto_align, advanced=advanced,
-            language=self.language)
+            language=self.language, band_orientation=self.batch_band_orientation)
         self.after(50, self.check_batch)
 
     def stop_batch(self):
@@ -982,6 +1035,7 @@ class App(tk.Tk):
                         self.batch_source_button, self.batch_destination_button,
                         self.batch_align_check, self.batch_advanced_check, self.batch_start_button):
             control.configure(state="normal")
+        self.batch_orientation_selector.configure(state="readonly")
         self.batch_stop_button.configure(state="disabled")
         if self.batch_report_entries:
             self.batch_report_button.configure(state="normal")
@@ -1015,6 +1069,7 @@ class App(tk.Tk):
     def load(self):
         path = self.files[self.index]
         reference = self.reference
+        band_orientation = self.band_orientation
         self.result = None
         self.manual_image = None
         self.advanced_result = None
@@ -1051,7 +1106,7 @@ class App(tk.Tk):
 
         def worker():
             try:
-                self.messages.put((repair(path, reference), None))
+                self.messages.put((repair(path, reference, band_orientation=band_orientation), None))
             except (OSError, ValueError, MemoryError) as error:
                 self.messages.put((None, error))
 
@@ -1100,6 +1155,8 @@ class App(tk.Tk):
         parts = [("Korekty współczynników JPEG: {dc}; możliwe granice pasów: {boundaries}; "
                   "przesunięcia: {shifts}. Wynik jest przybliżony; porównaj z oryginałem.",
                   {"dc": len(result.dc_rows), "boundaries": len(result.boundaries), "shifts": shifts})]
+        parts.append((" Orientacja pasów: {orientation}.",
+                      {"orientation": "Poziome" if self.orientation <= 4 else "Pionowe"}))
         if result.dc_error:
             parts.append((" Naprawa współczynników niedostępna: {error}", {"error": result.dc_error}))
         if result.dc_invalid_codes:
@@ -1162,8 +1219,10 @@ class App(tk.Tk):
 
     def refresh_bands(self):
         boundaries = self.selectable_boundaries()
+        label = ("Pas {number}: wiersze {first}–{last}" if self.orientation <= 4
+                 else "Pas {number}: kolumny {first}–{last}")
         self.band.configure(values=[
-            self.tr("Pas {number}: wiersze {first}–{last}", number=i + 1, first=start, last=end - 1)
+            self.tr(label, number=i + 1, first=start, last=end - 1)
             for i, (start, end) in enumerate(zip(boundaries, boundaries[1:]))
         ])
 
@@ -1295,7 +1354,7 @@ class App(tk.Tk):
                 or self.drag is not None or self.selection_drag is not None):
             return
         if not whole_image and not 0 <= self.selection_start < self.selection_end <= self.result.pixels.shape[0]:
-            messagebox.showerror(self.tr("Brak zaznaczenia"), self.tr("Zaznacz wiersze do wyrównania."))
+            messagebox.showerror(self.tr("Brak zaznaczenia"), self.tr("Zaznacz zakres do wyrównania."))
             return
         image, orientation = self.manual_image, self.orientation
         boundaries = self.selectable_boundaries(use_small_segments=False if whole_image else None)
@@ -1351,7 +1410,7 @@ class App(tk.Tk):
             if whole_image:
                 text = "Nie znaleziono pewnych przesunięć na całym zdjęciu."
             else:
-                text = "Nie znaleziono pewnego dopasowania zaznaczenia do sąsiednich wierszy."
+                text = "Nie znaleziono pewnego dopasowania zaznaczenia do sąsiednich pasów."
             if self.manual_references:
                 self.set_status(text, " Przesunięcia przekraczające limit ręcznych zmian są pomijane.")
             else:

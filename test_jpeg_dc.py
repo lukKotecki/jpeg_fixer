@@ -251,6 +251,24 @@ class JpegDCTests(unittest.TestCase):
                             self.assertEqual(entries[0][3], detail)
             self.assertEqual(source.read_bytes(), b"untouched")
 
+    def test_batch_passes_vertical_detection_and_reports_orientation(self):
+        pixels = np.full((96, 128, 3), 60, dtype=np.uint8)
+        pixels[:, 64:] = 190
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "photo.jpg"
+            output = root / "output"
+            output.mkdir()
+            Image.fromarray(pixels).save(source, quality=100, subsampling=0)
+            with patch("repair.correct_dc", return_value=(b"", [], 0)):
+                report, saved, skipped, errors = batch_repair(
+                    [source], output, lambda *_: None, band_orientation="vertical", auto_align=True)
+            self.assertEqual((saved, skipped, errors), (1, 0, 0))
+            self.assertTrue((output / "photo_auto.jpg").exists())
+            with report.open(encoding="utf-8-sig", newline="") as stream:
+                details = next(csv.DictReader(stream))["szczegoly"]
+            self.assertIn("orientacja pasów: Pionowe", details)
+
     def test_batch_alignment_failure_is_reported_without_creating_output(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

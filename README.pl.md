@@ -64,6 +64,8 @@ Przy kolejnych uruchomieniach otwórz PowerShell w tym samym katalogu i ponownie
 
 Wybierz **Otwórz zdjęcie** lub **Otwórz folder**. Aplikacja automatycznie analizuje zdjęcie i pokazuje próbę naprawy obok oryginału. Nad podglądem wybierzesz wariant wyniku i sposób wyrównania, a pod nim znajdziesz narzędzia edycji pasów i powiększenia. Strzałki obok przycisku folderu przechodzą między zdjęciami, a licznik pokazuje pozycję w folderze. Wybrany wariant zapisz przyciskiem **Zapisz wynik**; domyślnie powstaje nowy JPEG z takim samym rozszerzeniem jak oryginał. Można też wybrać PNG, wpisując rozszerzenie `.png`.
 
+Przy **Wyrównanie — orientacja pasów** wybierz **Automatycznie**, **Poziome** lub **Pionowe**. Kierunek odnosi się do zdjęcia widocznego po obrocie EXIF. Tryb automatyczny heurystycznie porównuje obie osie i może się pomylić; wybraną orientację pokazuje komunikat po analizie. Zmiana ponownie analizuje zdjęcie, a przed utratą ręcznych zmian i historii cofania wymaga potwierdzenia. Wybór obowiązuje także przy przechodzeniu między zdjęciami.
+
 ### Zdjęcie referencyjne
 
 Otwórz uszkodzone zdjęcie lub folder, a następnie wybierz **Wybierz referencję** i wskaż poprawny JPEG z tego samego aparatu, najlepiej o takich samych ustawieniach i rozdzielczości. Możesz to zrobić także wtedy, gdy otwarcie uszkodzonego zdjęcia zakończyło się błędem. Aplikacja spróbuje użyć tablic JPEG z referencji, zachowując dane obrazu uszkodzonego zdjęcia. Referencja obowiązuje podczas przechodzenia po otwartym folderze; przycisk **Usuń referencję** wraca do zwykłej analizy. Otwarcie nowego zdjęcia lub folderu usuwa wybór referencji. Naprawa wsadowa folderu nie korzysta z referencji.
@@ -73,6 +75,8 @@ Wymiary są pobierane z uszkodzonego nagłówka, jeśli dostępne i zgodne, w pr
 Przycisk **Napraw folder** otwiera formularz wyboru istniejącego folderu ze zdjęciami i folderu na wyniki. Po kliknięciu **Rozpocznij** pasek pokazuje liczbę ukończonych plików, a komunikat nazwę aktualnie przetwarzanego zdjęcia. Analiza pojedynczego zdjęcia może potrwać dłużej, więc pasek nie przesuwa się w jej trakcie.
 
 ![Formularz naprawy folderu](docs/screenshots/batch-pl.png)
+
+Formularz ma osobny wybór orientacji pasów: automatycznej, poziomej lub pionowej. Dotyczy wykrywania i naprawy każdego zdjęcia, również bez dodatkowego wyrównania; raport podaje wybraną przez analizę orientację. Opcji nie można zmienić podczas przetwarzania.
 
 Opcja **Dodatkowo wyrównaj automatycznie wykryte pasy** jest domyślnie wyłączona. Po jej zaznaczeniu aplikacja dodatkowo dopasowuje wykryte pasy, tak jak przycisk **Wyrównaj całe zdjęcie** dla pojedynczego zdjęcia. Raport podaje liczbę zmienionych i pominiętych fragmentów, w tym nieruchomy fragment odniesienia. Dopasowanie jest przybliżone i może pominąć niepewne fragmenty lub wprowadzić artefakty.
 
@@ -92,7 +96,9 @@ Interpolacja **wymyśla przybliżoną treść** na podstawie otoczenia — nie o
 
 ### Ręczne przesuwanie
 
-Kliknij wykryty pas na dowolnym podglądzie lub wybierz go z listy. Przerywane linie na oryginale oznaczają wykryte granice. Przeciągnij pas myszą albo przesuń suwak; po puszczeniu aplikacja przeliczy wynik. Możesz też wpisać dokładne przesunięcie w pikselach i nacisnąć **Zastosuj**. Wartości ujemne przesuwają w lewo, a dodatnie w prawo w oryginalnym układzie danych JPEG. Przy zdjęciu obróconym przez EXIF ruch może być widoczny pionowo. Podczas przeciągania wyświetlany jest przybliżony podgląd, a wynik jest przeliczany po puszczeniu.
+Kliknij wykryty pas na dowolnym podglądzie lub wybierz go z listy. Przerywane linie na oryginale oznaczają wykryte granice. Przeciągnij pas myszą albo przesuń suwak; po puszczeniu aplikacja przeliczy wynik. Możesz też wpisać dokładne przesunięcie w pikselach i nacisnąć **Zastosuj**. Pasy przesuwają się wzdłuż swojej osi; znak przesunięcia zależy od roboczego układu danych i obrotu EXIF. Podczas przeciągania wyświetlany jest przybliżony podgląd, a wynik jest przeliczany po puszczeniu.
+
+W dalszym opisie „wiersze” i „szerokość” oznaczają odpowiednie osie robocze: dla pasów pionowych na ekranie odpowiadają one kolumnom i wysokości zdjęcia. Przyciski **Góra/Dół** zmieniają końce zaznaczenia w tym układzie, więc mogą odpowiadać jego bokom.
 
 Wskazówki dotyczące myszy są dostępne po najechaniu na **?** obok zaznaczenia; można też przejść do tego przycisku klawiszem Tab.
 
@@ -112,9 +118,9 @@ Oba przyciski chronią ręcznie przesunięte wiersze: suma późniejszych automa
 
 Zaznaczony domyślnie checkbox **Auto** obok przycisku **Wyrównaj całe zdjęcie** uruchamia po każdym ręcznym przesunięciu to samo wyrównanie całego zdjęcia co ten przycisk. Wykorzystuje również opisane wyżej punkty odniesienia i limit ochrony ręcznych zmian; może więc skorygować także ręcznie przesunięte wiersze w granicach tego limitu. Wyłączenie **Auto** pozostawia wyłącznie ręczny ruch. Ruch i jego automatyczne korekty cofa się razem. W razie błędu nie zostanie zastosowana żadna część operacji.
 
-Obie operacje szukają przesunięć w obu kierunkach, do około 40% szerokości lub 2048 pikseli. Nie wymagają jednolitego marginesu. Jednolite lub sprzeczne fragmenty mogą zostać pominięte; wynik jest przybliżony i nie odtwarza brakujących danych. Przesunięte piksele zawijają się na przeciwległą krawędź. Po obrocie EXIF przesuwanie może być widoczne pionowo. Liczba zmienionych i pominiętych fragmentów pojawia się nad podglądem. Operacje zmieniają wariant ręczny, można je cofnąć i należy sprawdzić wynik przed zapisaniem.
+Obie operacje szukają przesunięć w obu kierunkach, do około 40% długości pasa lub 2048 pikseli. Nie wymagają jednolitego marginesu. Jednolite lub sprzeczne fragmenty mogą zostać pominięte; wynik jest przybliżony i nie odtwarza brakujących danych. Przesunięte piksele zawijają się na przeciwległą krawędź. Liczba zmienionych i pominiętych fragmentów pojawia się nad podglądem. Operacje zmieniają wariant ręczny, można je cofnąć i należy sprawdzić wynik przed zapisaniem.
 
-Przyciski **Góra +/−** i **Dół +/−** rozszerzają lub zmniejszają zaznaczenie o dokładnie jeden wiersz pikseli. Zaznaczenie może zaczynać się lub kończyć wewnątrz wykrytego pasa. Po przesunięciu zmienią się wyłącznie objęte nim wiersze; ich wcześniejsze wzajemne przesunięcia pozostaną zachowane. Kliknięcie bez przeciągania wybiera pojedynczy aktualny pas. Granice odnoszą się do wierszy danych JPEG, więc po obrocie EXIF „góra” i „dół” mogą być widoczne jako boki zdjęcia. Niebieskie linie oznaczają granice utworzone ręcznie.
+Przyciski **Góra +/−** i **Dół +/−** rozszerzają lub zmniejszają zaznaczenie o dokładnie jeden wiersz pikseli w układzie roboczym. Zaznaczenie może zaczynać się lub kończyć wewnątrz wykrytego pasa. Po przesunięciu zmienią się wyłącznie objęte nim wiersze; ich wcześniejsze wzajemne przesunięcia pozostaną zachowane. Kliknięcie bez przeciągania wybiera pojedynczy aktualny pas. Kierunki „góra” i „dół” mogą być widoczne jako boki zdjęcia. Niebieskie linie oznaczają granice utworzone ręcznie.
 
 Przyciski **+**, **−** i **Dopasuj** znajdują się po prawej stronie zaznaczania i zmieniają powiększenie obu podglądów; można też używać kółka myszy nad zdjęciem. Przy wąskim oknie opis wybranych wierszy przechodzi pod przyciski. Maksymalne powiększenie wynosi 32-krotność dopasowania, ale może być mniejsze dla dużych zdjęć ze względu na limit rozmiaru podglądu. Przy powiększeniu dostępne są paski przewijania oraz przesuwanie widoku środkowym przyciskiem myszy.
 
