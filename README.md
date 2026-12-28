@@ -6,18 +6,63 @@ JPEG Fixer is an experimental Windows application for comparing attempts to reco
 
 **Keep the originals.** Reconstruction is approximate: it can miss damage, introduce artifacts or make an image worse. Missing data cannot be recovered reliably. Inspect every result before relying on it.
 
+## Screenshots
+
+The screenshots below show real damaged photographs and automatic attempts to repair them. Filenames displayed in the screenshots have been replaced with example names. Results are approximate and may contain artifacts; recovery of lost data is not guaranteed.
+
+![Town square photograph before and after a repair attempt](docs/screenshots/example-photo-1-en.png)
+
+![Indoor photograph before and after a repair attempt](docs/screenshots/example-photo-2-en.png)
+
+<details>
+<summary>Interface with a generated illustration</summary>
+
+![JPEG Fixer interface with a generated illustration](docs/screenshots/interface-en.png)
+
+</details>
+
 ## Language
 
 The interface currently starts in Polish. Use the **English / Polski** selector at the top, between **Cofnij** and **Zapisz wynik**, to switch languages without losing edits. The choice lasts until the application is closed. Batch reports use the language selected when processing starts.
 
-## Getting started
+## Install and run from scratch on Windows
 
-Install Python 3.10 or later with Tkinter support. The project was tested on Windows with Python 3.15.3. In a terminal opened in the project directory, run:
+The application runs from source; there is no prebuilt `.exe`. An internet connection is needed for the initial installation. The project was tested on Windows with Python 3.15.3.
 
-```powershell
-python -m pip install -r requirements.txt
-python app.py
-```
+1. **Install Python 3.10 or later.** Download and run the installer from the [Python downloads page for Windows](https://www.python.org/downloads/windows/). Also install `pip`, the `py` launcher and Tcl/Tk (`tkinter`) if the installer offers those options. After installation, open a new PowerShell window and check the version:
+
+   ```powershell
+   py --version
+   ```
+
+2. **Download the project.** On the GitHub repository page choose **Code → Download ZIP**, then extract the archive. Git is not needed to run the application.
+
+3. **Open PowerShell in the project directory.** In File Explorer, open the extracted folder containing `app.py` and `requirements.txt`. Click the address bar, type `powershell` and press Enter.
+
+4. **Create a local environment and install dependencies.** In that PowerShell window, run:
+
+   ```powershell
+   py -m venv .venv
+   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+   ```
+
+   This downloads NumPy and Pillow. There is no need to activate the environment or change PowerShell's script execution settings.
+
+5. **Start the application:**
+
+   ```powershell
+   .\.venv\Scripts\python.exe app.py
+   ```
+
+For later launches, open PowerShell in the same project directory and run only the final command again.
+
+### Installation troubleshooting
+
+- If `py` is not recognized, close and reopen PowerShell. If `python --version` works and reports at least version 3.10, use `python -m venv .venv` instead of `py -m venv .venv`; the remaining commands stay the same. Otherwise, repair the Python and launcher installation.
+- If dependency installation fails, check your internet connection and confirm that the terminal is open in the directory containing `requirements.txt`.
+- If Tkinter is missing, run `.\.venv\Scripts\python.exe -m tkinter`. If a test window does not open, modify or reinstall Python with Tcl/Tk support, then create the `.venv` environment again.
+
+### First use
 
 Choose **Open image** or **Open folder**. The application analyzes the image and shows a reconstruction attempt alongside the original. Select a result and alignment method above the previews; band editing and zoom controls are below them. The arrows beside the folder button navigate between photos and the counter shows the current position.
 
@@ -34,6 +79,8 @@ Matching identifiers and sampling do not guarantee correct tables or image conte
 ### Batch folder repair
 
 **Repair folder** opens a form for an existing input folder and an output folder. After **Start**, progress shows the number of completed files and the current filename. An individual image can take longer to analyze, so progress may pause during that image.
+
+![Batch folder repair form](docs/screenshots/batch-en.png)
 
 **Also align detected bands automatically** is off by default. When enabled, it applies the same additional contextual alignment as **Align whole image** for an individual image. The report lists changed and skipped fragments, including the stationary reference fragment. Alignment is approximate and can skip uncertain fragments or introduce artifacts.
 
@@ -96,14 +143,14 @@ JPEG output is re-encoded with lossy compression (quality 95, no chroma subsampl
 After installing the requirements, run from the project directory:
 
 ```powershell
-python -m unittest -q
+.\.venv\Scripts\python.exe -m unittest -q
 ```
 
 GUI tests need an available graphical display. They are skipped when Tkinter cannot open a window.
 
 ## Publishing to GitHub
 
-[`.gitignore`](.gitignore) excludes local photo folders, JPEG and PNG files, application reports and common Python environment files. It does not protect files uploaded manually through a browser or remove files already tracked by Git. Always review the files staged for publication and make sure they contain no private data.
+[`.gitignore`](.gitignore) excludes local photo folders, JPEG and PNG files, application reports and common Python environment files. The named screenshots in `docs/screenshots`, including those showing real photographs, are exceptions. These rules do not protect files uploaded manually through a browser or remove files already tracked by Git. Always review the files staged for publication and make sure they are suitable for public release.
 
 If this directory is not yet a Git repository, run:
 
@@ -117,7 +164,7 @@ git remote add origin https://github.com/YOUR_USERNAME/YOUR_REPOSITORY.git
 git push -u origin main
 ```
 
-Replace the URL with that of your empty repository. Documentation images are also ignored by default; add them deliberately only after checking rights and metadata.
+Replace the URL with that of your empty repository. Other images are ignored by default; add them deliberately only after checking rights and metadata.
 
 ## License
 

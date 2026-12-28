@@ -4,18 +4,63 @@
 
 Eksperymentalna aplikacja Windows do porównywania prób rekonstrukcji uszkodzonych zdjęć JPEG. Pracuje lokalnie, bez wysyłania zdjęć przez internet.
 
+## Jak wygląda aplikacja
+
+Poniższe zrzuty pokazują rzeczywiste uszkodzone zdjęcia i automatyczne próby ich naprawy. Nazwy plików na zrzutach zastąpiono przykładowymi. Wyniki są przybliżone i mogą zawierać artefakty; nie gwarantują odzyskania utraconych danych.
+
+![Zdjęcie rynku przed próbą naprawy i po niej](docs/screenshots/example-photo-1-pl.png)
+
+![Zdjęcie wnętrza przed próbą naprawy i po niej](docs/screenshots/example-photo-2-pl.png)
+
+<details>
+<summary>Interfejs z wygenerowaną grafiką</summary>
+
+![Interfejs JPEG Fixer z wygenerowaną grafiką](docs/screenshots/interface-pl.png)
+
+</details>
+
 ## Język
 
 Interfejs uruchamia się obecnie po polsku. Wybierz **English** z listy **English / Polski** na górze okna, między przyciskami **Cofnij** i **Zapisz wynik**, aby natychmiast zmienić język bez utraty zmian. Wybór obowiązuje do zamknięcia aplikacji. Raport wsadowy używa języka wybranego na początku przetwarzania. Dalsza instrukcja zakłada wybór języka polskiego.
 
-## Uruchamianie
+## Instalacja i uruchomienie od zera w Windows
 
-Zainstaluj Pythona 3.10 lub nowszego z obsługą Tkinter. Projekt sprawdzono na Windows z Pythonem 3.15.3. W terminalu w katalogu aplikacji:
+Program uruchamia się ze źródeł; nie zawiera gotowego pliku `.exe`. Do pierwszej instalacji potrzebne jest połączenie z internetem. Projekt sprawdzono na Windows z Pythonem 3.15.3.
 
-```powershell
-python -m pip install -r requirements.txt
-python app.py
-```
+1. **Zainstaluj Python 3.10 lub nowszy.** Pobierz instalator ze [strony Pythona dla Windows](https://www.python.org/downloads/windows/) i uruchom go. Zainstaluj również `pip`, launcher `py` oraz Tcl/Tk (`tkinter`), jeśli instalator pozwala wybrać te składniki. Po instalacji otwórz nowy PowerShell i sprawdź wersję:
+
+   ```powershell
+   py --version
+   ```
+
+2. **Pobierz projekt.** Na stronie repozytorium GitHub wybierz **Code → Download ZIP**, a następnie rozpakuj archiwum. Git nie jest wymagany do uruchomienia.
+
+3. **Otwórz PowerShell w katalogu projektu.** W Eksploratorze plików przejdź do rozpakowanego folderu zawierającego `app.py` i `requirements.txt`. Kliknij pasek adresu, wpisz `powershell` i naciśnij Enter.
+
+4. **Utwórz lokalne środowisko i zainstaluj zależności.** W otwartym PowerShellu wpisz kolejno:
+
+   ```powershell
+   py -m venv .venv
+   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+   ```
+
+   Pobierane są biblioteki NumPy i Pillow. Nie trzeba aktywować środowiska ani zmieniać ustawień wykonywania skryptów PowerShell.
+
+5. **Uruchom aplikację:**
+
+   ```powershell
+   .\.venv\Scripts\python.exe app.py
+   ```
+
+Przy kolejnych uruchomieniach otwórz PowerShell w tym samym katalogu i ponownie wykonaj tylko ostatnie polecenie.
+
+### Problemy z instalacją
+
+- Jeśli `py` nie jest rozpoznawane, zamknij i ponownie otwórz PowerShell. Jeśli polecenie `python --version` działa i pokazuje wersję co najmniej 3.10, użyj `python -m venv .venv` zamiast `py -m venv .venv`; pozostałe polecenia pozostają bez zmian. W przeciwnym razie popraw instalację Pythona i launchera.
+- Jeśli instalacja zależności się nie powiedzie, sprawdź połączenie z internetem i upewnij się, że terminal jest otwarty w katalogu z `requirements.txt`.
+- Jeśli brakuje Tkintera, uruchom `.\.venv\Scripts\python.exe -m tkinter`. Jeśli nie otworzy się okno testowe, zmodyfikuj lub zainstaluj ponownie Pythona z obsługą Tcl/Tk, a następnie utwórz środowisko `.venv` ponownie.
+
+### Pierwsze użycie
 
 Wybierz **Otwórz zdjęcie** lub **Otwórz folder**. Aplikacja automatycznie analizuje zdjęcie i pokazuje próbę naprawy obok oryginału. Nad podglądem wybierzesz wariant wyniku i sposób wyrównania, a pod nim znajdziesz narzędzia edycji pasów i powiększenia. Strzałki obok przycisku folderu przechodzą między zdjęciami, a licznik pokazuje pozycję w folderze. Wybrany wariant zapisz przyciskiem **Zapisz wynik**; domyślnie powstaje nowy JPEG z takim samym rozszerzeniem jak oryginał. Można też wybrać PNG, wpisując rozszerzenie `.png`.
 
@@ -26,6 +71,8 @@ Otwórz uszkodzone zdjęcie lub folder, a następnie wybierz **Wybierz referencj
 Wymiary są pobierane z uszkodzonego nagłówka, jeśli dostępne i zgodne, w przeciwnym razie z referencji; aplikacja informuje o tym nad podglądem. Jeśli oryginału nie można odczytać, lewy podgląd jest pusty i oznaczony jako niedostępny. Metadane referencji nie są kopiowane. Jeśli nie da się jednoznacznie znaleźć skanu lub nagłówki są niezgodne, próba zostanie odrzucona. Zgodne identyfikatory i próbkowanie nie gwarantują poprawnych tablic ani treści: różne ustawienia aparatu mogą powodować artefakty i błędne kolory. Jeżeli wymiary lub tablice pochodzą z referencji, wynik może być nieprawidłowy mimo otwarcia. Oryginały obu plików pozostają bez zmian.
 
 Przycisk **Napraw folder** otwiera formularz wyboru istniejącego folderu ze zdjęciami i folderu na wyniki. Po kliknięciu **Rozpocznij** pasek pokazuje liczbę ukończonych plików, a komunikat nazwę aktualnie przetwarzanego zdjęcia. Analiza pojedynczego zdjęcia może potrwać dłużej, więc pasek nie przesuwa się w jej trakcie.
+
+![Formularz naprawy folderu](docs/screenshots/batch-pl.png)
 
 Opcja **Dodatkowo wyrównaj automatycznie wykryte pasy** jest domyślnie wyłączona. Po jej zaznaczeniu aplikacja dodatkowo dopasowuje wykryte pasy, tak jak przycisk **Wyrównaj całe zdjęcie** dla pojedynczego zdjęcia. Raport podaje liczbę zmienionych i pominiętych fragmentów, w tym nieruchomy fragment odniesienia. Dopasowanie jest przybliżone i może pominąć niepewne fragmenty lub wprowadzić artefakty.
 
@@ -86,14 +133,14 @@ Poprawne zdjęcie przedstawiające inną scenę nie pozwala odzyskać brakujący
 Po zainstalowaniu zależności uruchom w katalogu projektu:
 
 ```powershell
-python -m unittest -q
+.\.venv\Scripts\python.exe -m unittest -q
 ```
 
 Testy interfejsu wymagają dostępnego środowiska graficznego; gdy Tkinter nie może otworzyć okna, są pomijane.
 
 ## Publikacja w GitHub
 
-Plik [`.gitignore`](.gitignore) wyklucza lokalne katalogi ze zdjęciami, pliki JPEG i PNG, raporty aplikacji oraz typowe pliki środowiska Pythona. Nie chroni jednak przed ręcznym przesłaniem plików przez przeglądarkę ani nie usuwa plików już śledzonych przez Git. Przed publikacją zawsze sprawdź przygotowaną listę plików i upewnij się, że nie zawiera prywatnych danych.
+Plik [`.gitignore`](.gitignore) wyklucza lokalne katalogi ze zdjęciami, pliki JPEG i PNG, raporty aplikacji oraz typowe pliki środowiska Pythona. Wyjątkiem są wskazane zrzuty interfejsu w `docs/screenshots`, w tym zrzuty przedstawiające prawdziwe zdjęcia. Reguły nie chronią przed ręcznym przesłaniem plików przez przeglądarkę ani nie usuwają plików już śledzonych przez Git. Przed publikacją zawsze sprawdź przygotowaną listę plików i upewnij się, że nadaje się do upublicznienia.
 
 Jeśli katalog nie jest jeszcze repozytorium Git, możesz wykonać:
 
@@ -107,7 +154,7 @@ git remote add origin https://github.com/TWOJ_LOGIN/NAZWA_REPOZYTORIUM.git
 git push -u origin main
 ```
 
-Zastąp adres adresem swojego pustego repozytorium. Obrazy potrzebne w dokumentacji są również domyślnie ignorowane; dodaj je świadomie dopiero po sprawdzeniu praw i metadanych.
+Zastąp adres adresem swojego pustego repozytorium. Inne obrazy są domyślnie ignorowane; dodaj je świadomie dopiero po sprawdzeniu praw i metadanych.
 
 ## Licencja
 

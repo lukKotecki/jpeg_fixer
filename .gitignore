@@ -21,3 +21,13 @@ htmlcov/
 *.[jJ][pP][eE][gG]
 *.[pP][nN][gG]
 jpeg_fixer_raport_*.csv
+
+# Explicitly approved documentation screenshots; other images remain ignored.
+!/docs/screenshots/interface-pl.png
+!/docs/screenshots/interface-en.png
+!/docs/screenshots/batch-pl.png
+!/docs/screenshots/batch-en.png
+!/docs/screenshots/example-photo-1-pl.png
+!/docs/screenshots/example-photo-1-en.png
+!/docs/screenshots/example-photo-2-pl.png
+!/docs/screenshots/example-photo-2-en.png
