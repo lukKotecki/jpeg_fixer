@@ -14,7 +14,6 @@ htmlcov/
 .env.*
 !.env.example
 build/
-dist/
 
 # Local photographs, generated results and batch reports
 /bad jpeg/
