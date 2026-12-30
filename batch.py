@@ -4,8 +4,22 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from repair import advanced_repair, align_ranges, image_orientation, repair, save_jpeg
+from repair import (_alignment_preserves_seams, _whole_image_quality, advanced_repair,
+                    align_ranges, image_orientation, repair, save_jpeg)
 from translations import translate, translate_detail
+
+_AUTO_ALIGNMENT_SEAM_QUALITY_FLOOR = 0.6
+
+
+def existing_batch_outputs(files: list[Path], destination: Path) -> list[Path]:
+    existing = set()
+    for source in files:
+        source_path = source.resolve()
+        for output in (destination / f"{source.stem}_auto{source.suffix}",
+                       destination / source.name):
+            if output.resolve() != source_path and output.exists():
+                existing.add(output)
+    return sorted(existing, key=lambda path: path.name.casefold())
 
 
 def _csv_text(value: str) -> str:
@@ -18,12 +32,15 @@ def batch_repair(files: list[Path], destination: Path,
                  starting: Callable[[int, int, str], None] | None = None,
                  report_entry: Callable[[tuple[str, str, str, str]], None] | None = None,
                  *, auto_align: bool = False, advanced: bool = False, language: str = "pl",
-                 band_orientation: str = "auto"
+                 band_orientation: str = "auto", sensitive_detection: bool = False,
+                 overwrite_existing: bool = False
                  ) -> tuple[Path, int, int, int]:
     if language not in ("en", "pl"):
         raise ValueError("Unsupported language")
     if band_orientation not in ("auto", "horizontal", "vertical"):
         raise ValueError("Nieprawidłowa orientacja pasów.")
+    if not isinstance(overwrite_existing, bool):
+        raise ValueError("Nieprawidłowy tryb nadpisywania.")
     def tr(message, **values):
         return translate(language, message, **values)
 
@@ -52,8 +69,21 @@ def batch_repair(files: list[Path], destination: Path,
                 starting(index, len(files), path.name)
             output = destination / f"{path.stem}_auto{path.suffix}"
             try:
-                result = (repair(path) if band_orientation == "auto"
-                          else repair(path, band_orientation=band_orientation))
+                if not overwrite_existing:
+                    existing = existing_batch_outputs([path], destination)
+                    if existing:
+                        skipped += 1
+                        write_entry((path.name, tr("pominięto"), existing[0].name,
+                                     tr("Plik wynikowy już istnieje; nie został nadpisany.")))
+                        progress(index, len(files), path.name)
+                        continue
+                if sensitive_detection:
+                    result = repair(path, band_orientation=band_orientation,
+                                    sensitive_detection=True)
+                elif band_orientation == "auto":
+                    result = repair(path)
+                else:
+                    result = repair(path, band_orientation=band_orientation)
                 details = tr("Granice: {boundaries}; korekty JPEG: {dc}; przesunięcia: {shifts}",
                              boundaries=len(result.boundaries), dc=len(result.dc_rows),
                              shifts=sum(bool(s) for s in result.shifts))
@@ -68,17 +98,20 @@ def batch_repair(files: list[Path], destination: Path,
                     details += tr("; część szczegółów może być nieodwracalnie utracona")
                 advanced_result = advanced_repair(result) if advanced else None
                 if advanced_result is not None:
-                    details += tr("; rekontrukcja eksperymentalna: wyrównane pasy {aligned}, "
+                    details += tr("; rekonstrukcja eksperymentalna: wyrównane pasy {aligned}, "
                                   "korekty kolorów {colors}, interpolowane wiersze {rows}",
                                   aligned=advanced_result.aligned_bands, colors=advanced_result.color_bands,
                                   rows=advanced_result.reconstructed_rows)
+                    if advanced_result.alignment_rejected:
+                        details += tr("; odrzucono pogarszające wyrównanie, zachowano bezpieczniejszy wynik")
                     if advanced_result.reconstructed_rows:
                         details += tr("; interpolowane wiersze są przybliżeniem, nie odzyskanymi danymi")
                 if (not result.boundaries and not result.dc_rows and
                         (advanced_result is None or not (advanced_result.aligned_bands
                                                          or advanced_result.reconstructed_rows))):
                     output = destination / path.name
-                    with path.open("rb") as source, output.open("xb") as target:
+                    mode = "wb" if overwrite_existing and output.resolve() != path.resolve() else "xb"
+                    with path.open("rb") as source, output.open(mode) as target:
                         shutil.copyfileobj(source, target)
                     saved += 1
                     status = tr("przeniesiono z ostrzeżeniem"
@@ -89,16 +122,28 @@ def batch_repair(files: list[Path], destination: Path,
                 else:
                     image = advanced_result.image if advanced_result is not None else result.aligned
                     if auto_align and advanced_result is not None:
-                        details += tr("; wyrównanie kontekstowe wykonano przed rekontrukcją eksperymentalną")
+                        details += tr("; wyrównanie kontekstowe wykonano przed rekonstrukcją eksperymentalną")
                     elif auto_align:
                         height = result.pixels.shape[0]
-                        image, _, _, changed, unchanged = align_ranges(
-                            image, image_orientation(result), [0, *result.boundaries, height],
+                        orientation = image_orientation(result)
+                        candidate, _, _, changed, unchanged = align_ranges(
+                            image, orientation, [0, *result.boundaries, height],
                             [0, *result.shifts], [(0, height)], result.boundaries, "context", 0,
                             whole_image=True)
+                        seam_regression = changed and not _alignment_preserves_seams(
+                            image, candidate, orientation, result.boundaries)
+                        baseline_quality = (
+                            _whole_image_quality(image, orientation, result.boundaries)
+                            / max(1, len(result.boundaries))
+                            if seam_regression else 1.0)
+                        if seam_regression and baseline_quality < _AUTO_ALIGNMENT_SEAM_QUALITY_FLOOR:
+                            changed = 0
+                            details += tr("; odrzucono pogarszające wyrównanie, zachowano bezpieczniejszy wynik")
+                        else:
+                            image = candidate
                         details += tr("; dodatkowe wyrównanie: zmieniono {changed}, pominięto {skipped}",
                                       changed=changed, skipped=unchanged)
-                    with output.open("xb") as target:
+                    with output.open("wb" if overwrite_existing else "xb") as target:
                         save_jpeg(image, target)
                     saved += 1
                     status = tr("zapisano z ostrzeżeniem"

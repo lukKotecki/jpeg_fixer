@@ -15,6 +15,7 @@ from PIL import Image, ImageOps
 
 from app import (App, drag_direction, image_orientation, row_at_point, rows_box, shift_image,
                  update_manual_references)
+from batch import batch_repair
 from repair import Result, advanced_repair, manual_repair, repair, shift_segments
 
 
@@ -1985,12 +1986,22 @@ class BandInteractionTests(unittest.TestCase):
         app.run_batch()
         self.assertTrue(app.batch_auto_align.get())
         self.assertFalse(app.batch_advanced.get())
+        self.assertFalse(app.batch_sensitive_detection.get())
         self.assertEqual(app.batch_align_check.cget("text"), "Wyrównaj automatycznie wykryte pasy")
-        self.assertEqual(app.batch_advanced_check.cget("text"), "Rekontrukcja eksperymentalna")
+        self.assertEqual(app.batch_advanced_check.cget("text"), "Rekonstrukcja eksperymentalna")
+        self.assertEqual(app.batch_sensitive_detection_check.cget("text"),
+                         "Czułe wykrywanie pasów (eksperymentalne)")
+        self.assertIn("istniejące pliki wynikowe są domyślnie pomijane",
+                      app.batch_output_note.cget("text"))
         app.language_choice.set("English")
         app.change_language()
         self.assertEqual(app.batch_align_check.cget("text"), "Align automatically detected bands")
         self.assertEqual(app.batch_advanced_check.cget("text"), "Experimental reconstruction")
+        self.assertEqual(app.batch_sensitive_detection_check.cget("text"),
+                         "More sensitive band detection (experimental)")
+        self.assertEqual(
+            app.batch_output_note.cget("text"),
+            "Images without detected bands are copied unchanged; existing output files are skipped by default.")
         app.language_choice.set("Polski")
         app.change_language()
         with patch("app.messagebox.showerror") as error:
@@ -2026,9 +2037,24 @@ class BandInteractionTests(unittest.TestCase):
             app.run_batch()
             self.assertEqual(app.batch_source.get(), str(source))
             self.assertEqual(app.batch_destination.get(), str(output))
-            app.batch_start_button.invoke()
-            self.wait_for(app, lambda: not app.busy)
+            existing_output = (output / "photo_auto.jpg").read_bytes()
+            with patch("app.messagebox.askyesnocancel", return_value=False) as confirm, \
+                    patch("batch.repair") as skipped_repair:
+                app.batch_start_button.invoke()
+                self.wait_for(app, lambda: not app.busy)
+            confirm.assert_called_once()
+            skipped_repair.assert_not_called()
+            self.assertIn("Nie — pomiń istniejące pliki", confirm.call_args.args[1])
             self.assertIn("pominięto: 1", app.batch_progress_text.get())
+            self.assertEqual((output / "photo_auto.jpg").read_bytes(), existing_output)
+            with patch("app.messagebox.askyesnocancel", return_value=True) as confirm, \
+                    patch("app.batch_repair", wraps=batch_repair) as process:
+                app.batch_start_button.invoke()
+                self.wait_for(app, lambda: not app.busy)
+            confirm.assert_called_once()
+            process.assert_called_once()
+            self.assertTrue(process.call_args.kwargs["overwrite_existing"])
+            self.assertIn("zapisano lub przeniesiono: 1", app.batch_progress_text.get())
             app.close_batch()
 
     def test_batch_form_optional_alignment_applies_and_locks_option(self):
@@ -2082,14 +2108,20 @@ class BandInteractionTests(unittest.TestCase):
             result = Result(image, image, image, [], [], False, pixels, b"")
             app.run_batch()
             self.assertFalse(app.batch_advanced.get())
+            self.assertFalse(app.batch_sensitive_detection.get())
             app.batch_source.set(str(source))
             app.batch_destination.set(str(output))
             app.batch_advanced_check.invoke()
-            with patch("batch.repair", return_value=result):
+            app.batch_sensitive_detection_check.invoke()
+            with patch("batch.repair", return_value=result) as process:
                 app.batch_start_button.invoke()
                 self.assertEqual(str(app.batch_advanced_check["state"]), "disabled")
+                self.assertEqual(str(app.batch_sensitive_detection_check["state"]), "disabled")
                 self.wait_for(app, lambda: not app.busy)
             self.assertEqual(str(app.batch_advanced_check["state"]), "normal")
+            self.assertEqual(str(app.batch_sensitive_detection_check["state"]), "normal")
+            process.assert_called_once_with(
+                source / "photo.jpg", band_orientation="auto", sensitive_detection=True)
             self.assertEqual(app.batch_report_entries[0][1], "zapisano z ostrzeżeniem")
             self.assertIn("interpolowane wiersze 8", app.batch_report_entries[0][3])
             self.assertTrue((output / "photo_auto.jpg").is_file())

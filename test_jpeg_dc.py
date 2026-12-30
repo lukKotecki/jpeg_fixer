@@ -9,7 +9,7 @@ from unittest.mock import patch
 import numpy as np
 from PIL import Image, ImageOps
 
-from batch import batch_repair
+from batch import batch_repair, existing_batch_outputs
 from jpeg_dc import (BitReader, UnsupportedJPEG, _decode, _encode_dc, _huffman, _parse,
                      _rewrite_scan, _scan_data, _split_delta, correct_dc)
 from repair import Result, repair, save_jpeg
@@ -125,6 +125,32 @@ class JpegDCTests(unittest.TestCase):
             self.assertEqual(len(rows), 4)
             self.assertEqual((rows["intact.jpg"]["status"], rows["intact.jpg"]["wynik"]),
                              ("przeniesiono", "intact.jpg"))
+
+    def test_batch_detects_and_overwrites_existing_output_when_selected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / "source", root / "output"
+            source.mkdir()
+            output.mkdir()
+            photo = source / "photo.jpg"
+            photo.write_bytes(b"original input")
+            existing = output / "photo_auto.jpg"
+            existing.write_bytes(b"old output")
+            image = Image.new("RGB", (64, 64), (90, 100, 110))
+            result = Result(image, image, image, [32], [0], False,
+                            np.asarray(image), b"")
+            self.assertEqual(existing_batch_outputs([photo], output), [existing])
+            with patch("batch.repair", return_value=result) as process:
+                report, saved, skipped, errors = batch_repair(
+                    [photo], output, lambda *_: None, overwrite_existing=True)
+            self.assertEqual((saved, skipped, errors), (1, 0, 0))
+            process.assert_called_once_with(photo)
+            self.assertEqual(photo.read_bytes(), b"original input")
+            with Image.open(existing) as overwritten:
+                self.assertEqual(overwritten.size, image.size)
+            with report.open(encoding="utf-8-sig", newline="") as stream:
+                row = next(csv.DictReader(stream))
+            self.assertEqual((row["status"], row["wynik"]), ("zapisano", "photo_auto.jpg"))
 
     def test_batch_does_not_overwrite_existing_copy_and_reports_warning(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -325,6 +351,35 @@ class JpegDCTests(unittest.TestCase):
                             self.assertIn("zmieniono 1, pominięto 1", detail)
                             self.assertEqual(entries[0][3], detail)
             self.assertEqual(source.read_bytes(), b"untouched")
+
+    def test_batch_optional_alignment_uses_seam_quality_for_fallback(self):
+        image = Image.new("RGB", (96, 64), (80, 90, 100))
+        candidate = Image.new("RGB", (96, 64), (120, 130, 140))
+        result = Result(image, image, image, [32], [0], False,
+                        np.asarray(image), b"")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for quality, expected_image, rejected in (
+                    (0.5, image, True), (0.9, candidate, False)):
+                output = root / str(quality)
+                output.mkdir()
+                with self.subTest(baseline_quality=quality), \
+                        patch("batch.repair", return_value=result), \
+                        patch("batch.align_ranges", return_value=(
+                            candidate, [0, 32, 64], [0, 12], 1, 0)), \
+                        patch("batch._alignment_preserves_seams", return_value=False), \
+                        patch("batch._whole_image_quality", return_value=quality):
+                    report, saved, skipped, errors = batch_repair(
+                        [root / "photo.jpg"], output, lambda *_: None, auto_align=True)
+                self.assertEqual((saved, skipped, errors), (1, 0, 0))
+                expected = BytesIO()
+                save_jpeg(expected_image, expected)
+                self.assertEqual((output / "photo_auto.jpg").read_bytes(), expected.getvalue())
+                with report.open(encoding="utf-8-sig", newline="") as stream:
+                    details = next(csv.DictReader(stream))["szczegoly"]
+                self.assertEqual("odrzucono pogarszające wyrównanie" in details, rejected)
+                if rejected:
+                    self.assertIn("zmieniono 0", details)
 
     def test_batch_passes_vertical_detection_and_reports_orientation(self):
         pixels = np.full((96, 128, 3), 60, dtype=np.uint8)

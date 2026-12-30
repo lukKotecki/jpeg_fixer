@@ -9,7 +9,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from PIL import Image, ImageChops, ImageTk
 
-from batch import batch_repair
+from batch import batch_repair, existing_batch_outputs
 from repair import (AdvancedResult, Result, advanced_repair, align_ranges, image_orientation,
                     repair, save_jpeg, shift_segments)
 from translations import EN, translate, translate_detail
@@ -188,6 +188,7 @@ class App(tk.Tk):
         self.batch_destination = tk.StringVar(value="")
         self.batch_auto_align = tk.BooleanVar(value=True)
         self.batch_advanced = tk.BooleanVar(value=False)
+        self.batch_sensitive_detection = tk.BooleanVar(value=False)
         self.band_orientation = "auto"
         self.batch_band_orientation = "auto"
         self.auto_whole_manual = tk.BooleanVar(value=True)
@@ -828,18 +829,25 @@ class App(tk.Tk):
                 ("auto", "horizontal", "vertical")[self.batch_orientation_selector.current()]))
         self.update_orientation_selectors()
         self.batch_advanced_check = ttk.Checkbutton(
-            frame, text="Rekontrukcja eksperymentalna",
+            frame, text="Rekonstrukcja eksperymentalna",
             variable=self.batch_advanced)
         self.batch_advanced_check.grid(row=4, column=0, columnspan=3, sticky="w", pady=2)
-        ttk.Label(frame, text="Zdjęcia bez wykrytych pasów są kopiowane bez zmian; wyniki nie są nadpisywane.",
-                  wraplength=560).grid(row=5, column=0, columnspan=3, sticky="w", pady=(2, 2))
+        self.batch_sensitive_detection_check = ttk.Checkbutton(
+            frame, text="Czułe wykrywanie pasów (eksperymentalne)",
+            variable=self.batch_sensitive_detection)
+        self.batch_sensitive_detection_check.grid(row=5, column=0, columnspan=3, sticky="w", pady=2)
+        self.batch_output_note = ttk.Label(
+            frame, text="Zdjęcia bez wykrytych pasów są kopiowane bez zmian; "
+                        "istniejące pliki wynikowe są domyślnie pomijane.",
+            wraplength=560)
+        self.batch_output_note.grid(row=6, column=0, columnspan=3, sticky="w", pady=(2, 2))
         self.batch_progress = ttk.Progressbar(frame, mode="determinate", maximum=100, value=0)
-        self.batch_progress.grid(row=6, column=0, columnspan=3, sticky="ew", pady=(8, 2))
+        self.batch_progress.grid(row=7, column=0, columnspan=3, sticky="ew", pady=(8, 2))
         self.batch_progress_text = tk.StringVar(value=self.tr("Wybierz oba foldery i rozpocznij naprawę."))
         ttk.Label(frame, textvariable=self.batch_progress_text, wraplength=560).grid(
-            row=7, column=0, columnspan=3, sticky="w", pady=3)
+            row=8, column=0, columnspan=3, sticky="w", pady=3)
         buttons = ttk.Frame(frame)
-        buttons.grid(row=8, column=0, columnspan=3, sticky="e", pady=(10, 0))
+        buttons.grid(row=9, column=0, columnspan=3, sticky="e", pady=(10, 0))
         self.batch_start_button = ttk.Button(buttons, text="Rozpocznij", command=self.start_batch)
         self.batch_start_button.pack(side="left", padx=3)
         self.batch_stop_button = ttk.Button(buttons, text="Zatrzymaj", command=self.stop_batch, state="disabled")
@@ -879,6 +887,24 @@ class App(tk.Tk):
             messagebox.showinfo(self.tr("Brak zdjęć"), self.tr("Folder nie zawiera plików JPEG."),
                                 parent=self.batch_window)
             return
+        try:
+            existing_outputs = existing_batch_outputs(files, destination)
+        except OSError as error:
+            messagebox.showerror(self.tr("Błąd folderu"), translate_detail(self.language, str(error)),
+                                 parent=self.batch_window)
+            return
+        overwrite_existing = False
+        if existing_outputs:
+            overwrite_choice = messagebox.askyesnocancel(
+                self.tr("Istniejące pliki wynikowe"),
+                self.tr("W folderze docelowym znaleziono {count} istniejących plików wynikowych.\n\n"
+                        "Tak — nadpisz istniejące pliki.\n"
+                        "Nie — pomiń istniejące pliki i napraw tylko pozostałe zdjęcia.\n"
+                        "Anuluj — przerwij bez zmian.", count=len(existing_outputs)),
+                parent=self.batch_window)
+            if overwrite_choice is None:
+                return
+            overwrite_existing = overwrite_choice
         self.batch_stop_event = threading.Event()
         self.batch_messages = queue.Queue()
         self.batch_report_entries = []
@@ -889,10 +915,12 @@ class App(tk.Tk):
         self.batch_progress_text.set(self.tr("Ukończono: 0/{total}. Przygotowywanie...", total=len(files)))
         auto_align = self.batch_auto_align.get()
         advanced = self.batch_advanced.get()
+        sensitive_detection = self.batch_sensitive_detection.get()
         self.batch_band_orientation = ("auto", "horizontal", "vertical")[self.batch_orientation_selector.current()]
         for control in (self.batch_source_entry, self.batch_destination_entry,
                         self.batch_source_button, self.batch_destination_button,
-                        self.batch_align_check, self.batch_advanced_check, self.batch_start_button,
+                        self.batch_align_check, self.batch_advanced_check,
+                        self.batch_sensitive_detection_check, self.batch_start_button,
                         self.batch_orientation_selector):
             control.configure(state="disabled")
         self.batch_stop_button.configure(state="normal")
@@ -906,7 +934,8 @@ class App(tk.Tk):
             stop_event.is_set,
             lambda index, total, name: messages.put(("starting", index, total, name)),
             lambda entry: messages.put(("entry", entry)), auto_align=auto_align, advanced=advanced,
-            language=self.language, band_orientation=self.batch_band_orientation)
+            language=self.language, band_orientation=self.batch_band_orientation,
+            sensitive_detection=sensitive_detection, overwrite_existing=overwrite_existing)
         self.after(50, self.check_batch)
 
     def stop_batch(self):
@@ -1059,7 +1088,8 @@ class App(tk.Tk):
         self.set_busy(False)
         for control in (self.batch_source_entry, self.batch_destination_entry,
                         self.batch_source_button, self.batch_destination_button,
-                        self.batch_align_check, self.batch_advanced_check, self.batch_start_button):
+                        self.batch_align_check, self.batch_advanced_check,
+                        self.batch_sensitive_detection_check, self.batch_start_button):
             control.configure(state="normal")
         self.batch_orientation_selector.configure(state="readonly")
         self.batch_stop_button.configure(state="disabled")
@@ -1209,7 +1239,7 @@ class App(tk.Tk):
             return
         result = self.result
         self.set_busy(True)
-        self.set_status("Trwa rekontrukcja eksperymentalna, proszę czekać...")
+        self.set_status("Trwa rekonstrukcja eksperymentalna, proszę czekać...")
         self.advanced_executor = ThreadPoolExecutor(max_workers=1)
         self.advanced_future = self.advanced_executor.submit(advanced_repair, result)
         self.advanced_job = self.after(20, self.check_advanced)
@@ -1226,7 +1256,7 @@ class App(tk.Tk):
         if error is not None:
             self.variant.set("aligned")
             self.set_busy(False)
-            self.set_status("Nie udało się wykonać rekontrukcji eksperymentalnej.")
+            self.set_status("Nie udało się wykonać rekonstrukcji eksperymentalnej.")
             self.show_result()
             messagebox.showerror(self.tr("Błąd rekonstrukcji"),
                                  f"{type(error).__name__}: {translate_detail(self.language, str(error))}")
@@ -1242,6 +1272,8 @@ class App(tk.Tk):
                   "interpolowane wiersze: {rows}. Wynik jest przybliżony; interpolacja nie odzyskuje oryginalnych danych.",
                   {"aligned": advanced.aligned_bands, "colors": advanced.color_bands,
                    "rows": advanced.reconstructed_rows})]
+        if advanced.alignment_rejected:
+            parts.append("; odrzucono pogarszające wyrównanie, zachowano bezpieczniejszy wynik")
         if self.result.dc_error:
             parts.append((" Naprawa współczynników niedostępna: {error}", {"error": self.result.dc_error}))
         if self.result.dc_invalid_codes:

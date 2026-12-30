@@ -107,9 +107,19 @@ EN = {
     "Folder na wyniki:": "Output folder:",
     "Wybierz...": "Browse...",
     "Wyrównaj automatycznie wykryte pasy": "Align automatically detected bands",
-    "Rekontrukcja eksperymentalna": "Experimental reconstruction",
-    "Zdjęcia bez wykrytych pasów są kopiowane bez zmian; wyniki nie są nadpisywane.":
-        "Images without detected bands are copied unchanged; existing files are not overwritten.",
+    "Czułe wykrywanie pasów (eksperymentalne)": "More sensitive band detection (experimental)",
+    "Rekonstrukcja eksperymentalna": "Experimental reconstruction",
+    "Zdjęcia bez wykrytych pasów są kopiowane bez zmian; istniejące pliki wynikowe są domyślnie pomijane.":
+        "Images without detected bands are copied unchanged; existing output files are skipped by default.",
+    "Istniejące pliki wynikowe": "Existing output files",
+    "W folderze docelowym znaleziono {count} istniejących plików wynikowych.\n\n"
+    "Tak — nadpisz istniejące pliki.\n"
+    "Nie — pomiń istniejące pliki i napraw tylko pozostałe zdjęcia.\n"
+    "Anuluj — przerwij bez zmian.":
+        "{count} existing output files were found in the destination folder.\n\n"
+        "Yes — overwrite existing files.\n"
+        "No — skip existing files and repair only the remaining photos.\n"
+        "Cancel — stop without making changes.",
     "Wybierz oba foldery i rozpocznij naprawę.": "Select both folders and start the repair.",
     "Rozpocznij": "Start",
     "Zatrzymaj": "Stop",
@@ -162,8 +172,8 @@ EN = {
         " Warning: {count} invalid Huffman codes; the result may contain additional artifacts.",
     " Uwaga: część szczegółów może być nieodwracalnie utracona.":
         " Warning: some details may be irretrievably lost.",
-    "Trwa rekontrukcja eksperymentalna, proszę czekać...": "Experimental reconstruction in progress, please wait...",
-    "Nie udało się wykonać rekontrukcji eksperymentalnej.": "Experimental reconstruction failed.",
+    "Trwa rekonstrukcja eksperymentalna, proszę czekać...": "Experimental reconstruction in progress, please wait...",
+    "Nie udało się wykonać rekonstrukcji eksperymentalnej.": "Experimental reconstruction failed.",
     "Błąd rekonstrukcji": "Reconstruction error",
     "Eksperymentalna: wyrównane pasy: {aligned}; korekty kolorów: {colors}; interpolowane wiersze: {rows}. Wynik jest przybliżony; interpolacja nie odzyskuje oryginalnych danych.":
         "Experimental: aligned bands: {aligned}; color corrections: {colors}; interpolated rows: {rows}. The result is approximate; interpolation does not recover original data.",
@@ -225,7 +235,7 @@ EN = {
     "Nieprawidłowe zakresy zaznaczenia.": "Invalid selection ranges.",
     "Wyrównanie całego zdjęcia wymaga pełnego zakresu.": "Whole-image alignment requires the full range.",
     "Nieprawidłowe punkty odniesienia ręcznego wyrównania.": "Invalid manual alignment references.",
-    "Niezgodne wymiary obrazu do rekontrukcji eksperymentalnej.":
+    "Niezgodne wymiary obrazu do rekonstrukcji eksperymentalnej.":
         "Image dimensions do not match for experimental reconstruction.",
     "Nieprawidłowe granice pasów.": "Invalid band boundaries.",
     "Wybrany plik nie jest obrazem JPEG.": "The selected file is not a JPEG image.",
@@ -290,14 +300,16 @@ EN = {
     "; naprawa współczynników niedostępna: {error}": "; coefficient repair unavailable: {error}",
     "; błędne kody Huffmana: {count}": "; invalid Huffman codes: {count}",
     "; część szczegółów może być nieodwracalnie utracona": "; some details may be irretrievably lost",
-    "; rekontrukcja eksperymentalna: wyrównane pasy {aligned}, korekty kolorów {colors}, interpolowane wiersze {rows}":
+    "; rekonstrukcja eksperymentalna: wyrównane pasy {aligned}, korekty kolorów {colors}, interpolowane wiersze {rows}":
         "; experimental reconstruction: aligned bands {aligned}, color corrections {colors}, interpolated rows {rows}",
+    "; odrzucono pogarszające wyrównanie, zachowano bezpieczniejszy wynik":
+        "; alignment that degraded seams was rejected; the safer result was kept",
     "; interpolowane wiersze są przybliżeniem, nie odzyskanymi danymi":
         "; interpolated rows are approximations, not recovered data",
     "; nie wykryto granic pasów": "; no band boundaries detected",
     "; nie wykryto granic pasów; skopiowano oryginał bez zmian":
         "; no band boundaries detected; original copied unchanged",
-    "; wyrównanie kontekstowe wykonano przed rekontrukcją eksperymentalną":
+    "; wyrównanie kontekstowe wykonano przed rekonstrukcją eksperymentalną":
         "; contextual alignment performed before experimental reconstruction",
     "; dodatkowe wyrównanie: zmieniono {changed}, pominięto {skipped}":
         "; additional alignment: changed {changed}, skipped {skipped}",

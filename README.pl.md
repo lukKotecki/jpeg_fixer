@@ -88,17 +88,27 @@ Przycisk **Napraw folder** otwiera formularz wyboru istniejącego folderu ze zdj
 
 Formularz ma osobny wybór orientacji pasów: automatycznej, poziomej lub pionowej. Dotyczy wykrywania i naprawy każdego zdjęcia, również bez dodatkowego wyrównania; raport podaje wybraną przez analizę orientację. Opcji nie można zmienić podczas przetwarzania.
 
+Opcjonalne **Czułe wykrywanie pasów (eksperymentalne)** sprawdza każdy wiersz zamiast co 8 pikseli, aby znaleźć przesunięcia wypadające poza standardową siatką. Może wykryć dodatkowe granice, ale nadal wymaga potwierdzenia nieciągłości; domyślnie jest wyłączone.
+
 Opcja **Wyrównaj automatycznie wykryte pasy** jest domyślnie zaznaczona. Aplikacja dodatkowo dopasowuje wykryte pasy, tak jak przycisk **Wyrównaj całe zdjęcie** dla pojedynczego zdjęcia. Raport podaje łączną liczbę zmian fragmentów prowadzących do wyniku oraz liczbę pominiętych fragmentów, w tym nieruchomy fragment odniesienia. Dopasowanie jest przybliżone i może pominąć niepewne fragmenty lub wprowadzić artefakty.
 
-Opcja **Rekontrukcja eksperymentalna** uruchamia ten sam dodatkowy wariant co w podglądzie pojedynczego zdjęcia. Jest domyślnie wyłączona. Wariant ten najpierw wykonuje kontekstowe wyrównanie całego zdjęcia, a następnie dodatkowe poprawki, również jeśli opcja osobnego wyrównania jest wyłączona. Raport zawiera liczbę zmian pasów, korekt kolorów i interpolowanych wierszy. Plik bez wykrytych granic pasów może zostać zapisany, jeśli eksperymentalnie wyrównano fragment lub interpolowano pusty fragment. Wynik z interpolowanymi wierszami jest oznaczony ostrzeżeniem.
+Jeśli folder wynikowy zawiera już pliki o nazwach wyników dla wybranych zdjęć, przed rozpoczęciem pojawi się pytanie: **Tak** nadpisuje istniejące pliki, **Nie** pomija je i naprawia tylko pozostałe zdjęcia, a **Anuluj** przerywa bez zmian.
+
+Przy wykrywaniu zawiniętych marginesów odrzucane są odosobnione przesunięcia niespójne z dominującym przesunięciem sąsiednich fragmentów.
+
+Dodatkowe automatyczne wyrównanie sprawdza ciągłość szwów; gdy wyjściowa ciągłość jest słaba, a kandydat ją pogarsza, program odrzuca tę zmianę i zachowuje bezpieczniejszy wynik.
+
+Opcja **Rekonstrukcja eksperymentalna** uruchamia ten sam dodatkowy wariant co w podglądzie pojedynczego zdjęcia. Jest domyślnie wyłączona. Wariant ten najpierw wykonuje kontekstowe wyrównanie całego zdjęcia, a następnie dodatkowe poprawki, również jeśli opcja osobnego wyrównania jest wyłączona. Raport zawiera liczbę zmian pasów, korekt kolorów i interpolowanych wierszy. Plik bez wykrytych granic pasów może zostać zapisany, jeśli eksperymentalnie wyrównano fragment lub interpolowano pusty fragment. Wynik z interpolowanymi wierszami jest oznaczony ostrzeżeniem.
+
+Eksperymentalne wyrównanie jest odrzucane, gdy wyraźnie pogarsza ciągłość na wcześniej dobrze dopasowanej granicy; raport informuje wtedy, że zachowano bezpieczniejszy wynik bazowy. Jest to zabezpieczenie przed częścią błędnych dopasowań, nie gwarancja poprawy każdego zdjęcia.
 
 Wyniki są zapisywane na bieżąco we wskazanym folderze, z sufiksem `_auto` i oryginalnym rozszerzeniem JPEG. Tam też powstaje raport CSV. **Zatrzymaj** kończy i zapisuje bieżące zdjęcie, nie rozpoczyna kolejnego i pozostawia częściowy raport. Zamknięcie formularza podczas pracy również zleca zatrzymanie; można go zamknąć po zakończeniu bieżącego zdjęcia.
 
 Po zakończeniu lub zatrzymaniu wybierz **Pokaż raport**, aby zobaczyć status, plik wynikowy i szczegóły każdego zdjęcia. Kliknięcie wiersza pokazuje pełny opis; filtr pozwala wyświetlić błędy, ostrzeżenia, pliki pominięte i nieprzetworzone. Jeśli wynik zapisano mimo wykrytych ograniczeń lub możliwej utraty szczegółów, jest oznaczony jako „zapisano z ostrzeżeniem”. Lista nieprzetworzonych plików znajduje się również w raporcie CSV. Zapis wyniku nie potwierdza prawidłowej rekonstrukcji — zdjęcia trzeba ocenić wizualnie, również te bez ostrzeżeń.
 
-Pliki bez wykrytych granic pasów i bez innych zastosowanych poprawek są kopiowane do folderu wynikowego pod oryginalną nazwą, bez ponownej kompresji. W raporcie mają status „przeniesiono”; oryginały pozostają na miejscu. Jeśli analiza napotkała ograniczenia, status zawiera także ostrzeżenie. Brak wykrytych pasów nie gwarantuje, że zdjęcie jest nieuszkodzone. Istniejące pliki wynikowe nie są nadpisywane i są oznaczane jako pominięte. Podsumowanie „zapisano lub przeniesiono” obejmuje oba rodzaje wyników. Błędy i ograniczenia są zapisywane w raporcie. Przetwarzany jest tylko wybrany folder, bez podfolderów. Najlepiej wybrać osobny folder wynikowy, aby przy ponownym uruchomieniu nie przetwarzać ponownie wcześniejszych wyników.
+Pliki bez wykrytych granic pasów i bez innych zastosowanych poprawek są kopiowane do folderu wynikowego pod oryginalną nazwą, bez ponownej kompresji. W raporcie mają status „przeniesiono”; oryginały pozostają na miejscu. Jeśli analiza napotkała ograniczenia, status zawiera także ostrzeżenie. Brak wykrytych pasów nie gwarantuje, że zdjęcie jest nieuszkodzone. Istniejące pliki wynikowe są domyślnie pomijane, chyba że wybrano ich nadpisanie. Podsumowanie „zapisano lub przeniesiono” obejmuje oba rodzaje wyników. Błędy i ograniczenia są zapisywane w raporcie. Przetwarzany jest tylko wybrany folder, bez podfolderów.
 
-### Rekontrukcja eksperymentalna
+### Rekonstrukcja eksperymentalna
 
 W sekcji **Porównaj wynik** wybierz **Eksperymentalna**. Obliczenia odbywają się lokalnie i mogą potrwać dłużej; gotowy wariant można porównać i zapisać. Jest wyliczany z automatycznej naprawy i kontekstowego wyrównania, a nie z ręcznych poprawek. Aplikacja porównuje struktury na granicach wykrytych pasów, szukając przesunięć w obu kierunkach do 2048 pikseli i nie więcej niż 40% szerokości. Sąsiednie pasy, które już do siebie pasują, mogą zostać przesunięte razem. Jeśli oryginalny JPEG zawiera zgodną miniaturę EXIF, aplikacja wykorzystuje ją dodatkowo jako orientacyjny wzorzec do wyrównania krótkich fragmentów, także poza wykrytymi granicami. Przesuwane są piksele pełnego zdjęcia; miniatura nie zastępuje szczegółów obrazu. Niepewne dopasowania są pomijane, a przy braku zgodnej miniatury ten etap nie jest wykonywany. Aplikacja ostrożnie koryguje też kolor na podobnych granicach i może interpolować krótkie, wyraźnie puste wiersze pomiędzy podobnymi fragmentami obrazu.
 
@@ -161,6 +171,14 @@ Po zainstalowaniu zależności uruchom w katalogu projektu:
 ```powershell
 .\.venv\Scripts\python.exe -m unittest -q
 ```
+
+Przy wąskiej zmianie można uruchomić tylko test dotyczący zmienianego zachowania, podając jego pełną nazwę, np.:
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest test_app.BandInteractionTests.test_batch_form_validates_folders_and_processes_a_jpeg
+```
+
+Pełny zestaw warto uruchomić przed wydaniem oraz po większych zmianach obejmujących kilka obszarów.
 
 Testy interfejsu wymagają dostępnego środowiska graficznego; gdy Tkinter nie może otworzyć okna, są pomijane.
 

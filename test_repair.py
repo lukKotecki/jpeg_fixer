@@ -8,7 +8,8 @@ from unittest.mock import patch
 import numpy as np
 from PIL import Image, ImageOps
 
-from repair import (Result, _advanced_neighbor_shift, _best_shift, _boundaries, _correct,
+from repair import (Result, _advanced_neighbor_shift, _alignment_preserves_seams, _best_shift,
+                    _boundaries, _correct, _filter_wrap_outliers,
                     _embedded_thumbnail, _thumbnail_align,
                     advanced_repair, align_ranges, align_segments, image_orientation,
                     manual_repair, repair, shift_segments)
@@ -55,6 +56,40 @@ class RepairTests(unittest.TestCase):
             self.assertIn(48, result.boundaries)
             with self.assertRaisesRegex(ValueError, "orientacja"):
                 repair(path, band_orientation="diagonal")
+
+    def test_sensitive_detection_finds_off_grid_displaced_band(self):
+        rng = np.random.default_rng(42)
+        row = rng.integers(30, 220, (1024, 3), dtype=np.uint8)
+        pixels = np.tile(row, (96, 1, 1))
+        pixels[53:] = np.roll(pixels[53:], 40, axis=1)
+
+        self.assertNotIn(53, _boundaries(pixels))
+        self.assertTrue(any(abs(boundary - 53) <= 1
+                            for boundary in _boundaries(pixels, sensitive=True)))
+
+    def test_advanced_alignment_rejects_large_regression_at_existing_seam(self):
+        rng = np.random.default_rng(7)
+        row = rng.integers(20, 240, (256, 3), dtype=np.uint8)
+        before = Image.fromarray(np.tile(row, (64, 1, 1)))
+        worsened = np.asarray(before).copy()
+        worsened[32] = np.roll(worsened[32], 80, axis=0)
+
+        self.assertTrue(_alignment_preserves_seams(before, before, 1, [32]))
+        self.assertFalse(_alignment_preserves_seams(
+            before, Image.fromarray(worsened), 1, [32]))
+
+    def test_wrapped_margin_alignment_rejects_consistent_shift_outliers(self):
+        ranges = [
+            (0, 16, -48), (16, 32, -64), (32, 48, -80), (48, 64, -96),
+            (64, 80, -112), (80, 96, -449), (96, 112, -452),
+            (112, 128, -144), (128, 144, -145), (144, 160, -175),
+            (160, 176, -452),
+        ]
+
+        filtered = _filter_wrap_outliers(ranges, 4608)
+
+        self.assertEqual([item[2] for item in filtered],
+                         [-48, -64, -80, -96, -112, -144, -145, -175])
 
     def test_vertical_band_displacement_is_corrected_and_can_be_edited(self):
         rng = np.random.default_rng(42)

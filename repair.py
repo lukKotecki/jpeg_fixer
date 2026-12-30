@@ -43,6 +43,7 @@ class AdvancedResult:
     aligned_bands: int
     color_bands: int
     reconstructed_rows: int
+    alignment_rejected: bool = False
 
 
 _INVERSE_ORIENTATION = {
@@ -64,11 +65,12 @@ def image_orientation(result: Result) -> int:
     return (5, 6, 7, 8, 1, 2, 3, 4)[orientation - 1] if result.transposed else orientation
 
 
-def _boundaries(pixels: np.ndarray) -> list[int]:
+def _boundaries(pixels: np.ndarray, *, sensitive: bool = False) -> list[int]:
     """Find strong discontinuities at JPEG block-row boundaries."""
     height = pixels.shape[0]
     found = []
-    for y in range(16, height - 4, 8):
+    start, step = (3, 1) if sensitive else (16, 8)
+    for y in range(start, height - 4, step):
         above = pixels[y - 3 : y - 1].astype(np.int16).mean(axis=0)
         below = pixels[y + 1 : y + 3].astype(np.int16).mean(axis=0)
         difference = np.median(below - above, axis=0)
@@ -80,12 +82,22 @@ def _boundaries(pixels: np.ndarray) -> list[int]:
     # A single discontinuity may trigger adjacent 8-pixel candidates.
     result: list[tuple[int, float, bool]] = []
     for y, score, displaced in found:
-        if result and y - result[-1][0] <= 8 and not (displaced and result[-1][2]):
+        if result and y - result[-1][0] <= 8 and (
+                sensitive or not (displaced and result[-1][2])):
             if score > result[-1][1]:
                 result[-1] = (y, score, displaced)
         else:
             result.append((y, score, displaced))
     return [y for y, _, _ in result]
+
+
+def _sensitive_boundaries(pixels: np.ndarray, existing: list[int]) -> list[int]:
+    protected = set(existing) | set(_boundaries(pixels))
+    additional = {
+        boundary for boundary in _boundaries(pixels, sensitive=True)
+        if all(abs(boundary - known) > 7 for known in protected)
+    }
+    return sorted(protected | additional)
 
 
 def _orientation_score(pixels: np.ndarray, boundaries: list[int]) -> tuple[float, float]:
@@ -356,6 +368,15 @@ def _displaced_boundary(above: np.ndarray, below: np.ndarray) -> bool:
     return score >= 0.65 and score >= original_score + 0.30
 
 
+def _filter_wrap_outliers(ranges: list[tuple[int, int, int]], width: int) -> list[tuple[int, int, int]]:
+    """Drop isolated wrapped-edge shifts that conflict with the dominant shift pattern."""
+    if len(ranges) < 4:
+        return ranges
+    median_shift = float(np.median([shift for _, _, shift in ranges]))
+    tolerance = max(128, width // 20)
+    return [item for item in ranges if abs(item[2] - median_shift) <= tolerance]
+
+
 def _wrapped_margin_ranges(pixels: np.ndarray, boundaries: list[int]) -> list[tuple[int, int, int]]:
     width = pixels.shape[1]
     margin = min(512, width // 10)
@@ -403,7 +424,7 @@ def _wrapped_margin_ranges(pixels: np.ndarray, boundaries: list[int]) -> list[tu
         cuts.append(last)
         ranges.extend((start, end, run[2]) for start, end, run in zip(cuts, cuts[1:], runs)
                       if start < end)
-    return ranges
+    return _filter_wrap_outliers(ranges, width)
 
 
 def align_segments(image: Image.Image, orientation: int, boundaries: list[int],
@@ -455,6 +476,24 @@ def _whole_image_quality(image: Image.Image, orientation: int, boundaries: list[
     weights = [0.299, 0.587, 0.114]
     return sum(_seam_score(pixels[y - 1] @ weights, pixels[y] @ weights, 0) or 0.0
                for y in boundaries[1:-1])
+
+
+def _alignment_preserves_seams(before: Image.Image, after: Image.Image, orientation: int,
+                               boundaries: list[int]) -> bool:
+    before_raw = before.transpose(_INVERSE_ORIENTATION[orientation]) if orientation != 1 else before
+    after_raw = after.transpose(_INVERSE_ORIENTATION[orientation]) if orientation != 1 else after
+    weights = [0.299, 0.587, 0.114]
+    before_pixels = np.asarray(before_raw.convert("RGB"), dtype=np.float64) @ weights
+    after_pixels = np.asarray(after_raw.convert("RGB"), dtype=np.float64) @ weights
+    for boundary in boundaries:
+        if not 0 < boundary < len(before_pixels):
+            continue
+        previous = _seam_score(before_pixels[boundary - 1], before_pixels[boundary], 0)
+        candidate = _seam_score(after_pixels[boundary - 1], after_pixels[boundary], 0)
+        if previous is not None and previous >= 0.3 and (
+                candidate is None or candidate < previous - 0.08):
+            return False
+    return True
 
 
 def _align_ranges_pass(image: Image.Image, orientation: int, boundaries: list[int],
@@ -728,6 +767,7 @@ def advanced_repair(result: Result) -> AdvancedResult:
     orientation = image_orientation(result)
     image = result.aligned
     aligned_bands = 0
+    alignment_rejected = False
     if result.boundaries:
         image, points, shifts, aligned_bands, _ = align_ranges(
             image, orientation, [0, *result.boundaries, height], [0, *result.shifts],
@@ -736,10 +776,14 @@ def advanced_repair(result: Result) -> AdvancedResult:
             image, orientation, points, shifts,
             [(0, height)], result.boundaries, "advanced_neighbor", 0)
         aligned_bands += extra_aligned
+        if not _alignment_preserves_seams(result.aligned, image, orientation, result.boundaries):
+            image = result.aligned
+            aligned_bands = 0
+            alignment_rejected = True
     raw = image.transpose(_INVERSE_ORIENTATION[orientation]) if orientation != 1 else image
     pixels = np.array(raw.convert("RGB"), dtype=np.uint8)
     if pixels.shape[:2] != (height, width):
-        raise ValueError("Niezgodne wymiary obrazu do rekontrukcji eksperymentalnej.")
+        raise ValueError("Niezgodne wymiary obrazu do rekonstrukcji eksperymentalnej.")
 
     color_bands = 0
     ends = [*result.boundaries[1:], height]
@@ -797,10 +841,18 @@ def advanced_repair(result: Result) -> AdvancedResult:
             image = image.transpose(_FORWARD_ORIENTATION[orientation])
     thumbnail = _embedded_thumbnail(result.thumbnail_exif)
     if thumbnail is not None:
-        image, refined = _thumbnail_align(
+        refined_image, refined = _thumbnail_align(
             image, orientation, result.transposed, thumbnail, result.boundaries)
-        aligned_bands += refined
-    return AdvancedResult(image, aligned_bands, color_bands, reconstructed_rows)
+        if refined and _alignment_preserves_seams(image, refined_image, orientation, result.boundaries):
+            image = refined_image
+            aligned_bands += refined
+        elif refined:
+            alignment_rejected = True
+    if not _alignment_preserves_seams(result.aligned, image, orientation, result.boundaries):
+        image = result.aligned
+        aligned_bands = color_bands = reconstructed_rows = 0
+        alignment_rejected = True
+    return AdvancedResult(image, aligned_bands, color_bands, reconstructed_rows, alignment_rejected)
 
 
 def manual_repair(result: Result, shifts: list[int],
@@ -839,9 +891,12 @@ def _read_pixels(data: bytes) -> tuple[np.ndarray, bytes]:
         return np.array(image.convert("YCbCr"), dtype=np.uint8), exif
 
 
-def repair(path: Path, reference: Path | None = None, *, band_orientation: str = "auto") -> Result:
+def repair(path: Path, reference: Path | None = None, *, band_orientation: str = "auto",
+           sensitive_detection: bool = False) -> Result:
     if band_orientation not in ("auto", "horizontal", "vertical"):
         raise ValueError("Nieprawidłowa orientacja pasów.")
+    if not isinstance(sensitive_detection, bool):
+        raise ValueError("Nieprawidłowy tryb wykrywania pasów.")
     data = path.read_bytes()
     original_data = data
     reference_note = None
@@ -887,8 +942,12 @@ def repair(path: Path, reference: Path | None = None, *, band_orientation: str =
     if exif_orientation not in range(1, 9):
         exif_orientation = 1
     horizontal_boundaries = sorted(set(_boundaries(base_pixels) + dc_rows))
+    if sensitive_detection:
+        horizontal_boundaries = _sensitive_boundaries(base_pixels, horizontal_boundaries)
     vertical_pixels = base_pixels.swapaxes(0, 1)
     vertical_boundaries = _boundaries(vertical_pixels) if band_orientation == "auto" else []
+    if sensitive_detection and band_orientation == "auto":
+        vertical_boundaries = _sensitive_boundaries(vertical_pixels, vertical_boundaries)
     if band_orientation == "auto":
         horizontal_score = _orientation_score(base_pixels, horizontal_boundaries)
         vertical_score = _orientation_score(vertical_pixels, vertical_boundaries)
@@ -897,6 +956,8 @@ def repair(path: Path, reference: Path | None = None, *, band_orientation: str =
         transposed = (band_orientation == "vertical") == (exif_orientation <= 4)
         if transposed:
             vertical_boundaries = _boundaries(vertical_pixels)
+            if sensitive_detection:
+                vertical_boundaries = _sensitive_boundaries(vertical_pixels, vertical_boundaries)
     if transposed:
         base_pixels = vertical_pixels
         pixels = pixels.swapaxes(0, 1)

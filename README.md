@@ -96,15 +96,25 @@ Matching identifiers and sampling do not guarantee correct tables or image conte
 
 The form has a separate automatic, horizontal, or vertical band orientation setting. It affects detection and repair of every image even when additional alignment is off; the report records the orientation used. The setting is locked during processing.
 
+**More sensitive band detection (experimental)** scans every row instead of every 8 pixels to find displaced seams off the standard grid. It may add boundaries but still requires discontinuity evidence; it is off by default.
+
 **Align automatically detected bands** is on by default. It applies the same additional contextual alignment as **Align whole image** for an individual image. The report lists the total fragment changes leading to the result and skipped fragments, including the stationary reference fragment. Alignment is approximate and can skip uncertain fragments or introduce artifacts.
 
+If the output folder already contains files matching the selected photos' output names, a prompt appears before processing: **Yes** overwrites them, **No** skips them and repairs only the remaining photos, and **Cancel** stops without changes.
+
+Wrapped-margin correction drops isolated shifts that conflict with the dominant shifts of neighboring fragments.
+
+Additional automatic alignment checks seam continuity; if the starting continuity is weak and the candidate makes it worse, the change is rejected and the safer result is kept.
+
 **Experimental reconstruction** runs the additional preview variant described below and is off by default. It first performs contextual whole-image alignment and then adds experimental corrections, even if the separate alignment option is off. The report lists band changes, color corrections and interpolated rows. An image without detected band boundaries can still be saved if an experimental alignment or interpolation is performed. Results with interpolated rows are marked with a warning.
+
+Experimental alignment is rejected if it significantly worsens continuity at a previously well-matched seam; the report notes when the safer baseline was kept. This guard prevents some bad matches but cannot guarantee improvement for every image.
 
 Results are written as processing proceeds, with an `_auto` suffix and the original JPEG extension. A CSV report is saved in the output folder. **Stop** finishes the current image but does not start another, retaining a partial report. Closing the form during processing also requests a stop; the form can be closed after the current image finishes.
 
 After completion or stopping, **Show report** displays each file's status, output path and details. Selecting a row shows the full description. A filter shows errors, warnings, skipped and unprocessed files. Results saved despite detected limitations or possible loss of detail are marked as saved with a warning; the CSV also lists unprocessed files. A saved result is not proof of a successful reconstruction. Inspect all results, including those without warnings.
 
-Files with no detected band boundaries and no other applied corrections are copied unchanged to the output folder under their original names, without recompression. The report marks them as “copied”; the originals remain in place. If analysis encountered limitations, the status also includes a warning. A lack of detected bands does not guarantee that an image is undamaged. Existing output files are not overwritten and are marked as skipped. The “saved or copied” summary includes both kinds of outputs. Errors and limitations are recorded in the report. Only the selected folder is processed, not subfolders. Use a separate output folder to avoid processing prior results again.
+Files with no detected band boundaries and no other applied corrections are copied unchanged to the output folder under their original names, without recompression. The report marks them as “copied”; the originals remain in place. If analysis encountered limitations, the status also includes a warning. A lack of detected bands does not guarantee that an image is undamaged. Existing output files are skipped by default unless overwrite was selected. The “saved or copied” summary includes both kinds of outputs. Errors and limitations are recorded in the report. Only the selected folder is processed, not subfolders.
 
 ### Experimental reconstruction
 
@@ -171,6 +181,14 @@ After installing the requirements, run from the project directory:
 ```powershell
 .\.venv\Scripts\python.exe -m unittest -q
 ```
+
+For a narrow change, you can run only the test for the behavior you changed by using its full name, for example:
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest test_app.BandInteractionTests.test_batch_form_validates_folders_and_processes_a_jpeg
+```
+
+Run the full suite before a release and after larger changes spanning multiple areas.
 
 GUI tests need an available graphical display. They are skipped when Tkinter cannot open a window.
 
