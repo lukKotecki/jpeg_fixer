@@ -186,7 +186,7 @@ class App(tk.Tk):
         self.pending_split_popup = None
         self.batch_source = tk.StringVar(value="")
         self.batch_destination = tk.StringVar(value="")
-        self.batch_auto_align = tk.BooleanVar(value=False)
+        self.batch_auto_align = tk.BooleanVar(value=True)
         self.batch_advanced = tk.BooleanVar(value=False)
         self.band_orientation = "auto"
         self.batch_band_orientation = "auto"
@@ -258,7 +258,7 @@ class App(tk.Tk):
                                              variable=self.variant, command=self.show_result,
                                              style="Surface.TRadiobutton")
         self.color_variant.grid(row=0, column=2, sticky="w", padx=(0, 2))
-        self.advanced_variant = ttk.Radiobutton(variant_options, text="Zaawansowana", value="advanced",
+        self.advanced_variant = ttk.Radiobutton(variant_options, text="Eksperymentalna", value="advanced",
                                                 variable=self.variant, command=self.select_advanced,
                                                 style="Surface.TRadiobutton")
         self.advanced_variant.grid(row=0, column=3, sticky="w")
@@ -814,7 +814,7 @@ class App(tk.Tk):
             frame, text="Wybierz...", command=lambda: self.choose_batch_folder(self.batch_destination))
         self.batch_destination_button.grid(row=1, column=2)
         self.batch_align_check = ttk.Checkbutton(
-            frame, text="Dodatkowo wyrównaj automatycznie wykryte pasy",
+            frame, text="Wyrównaj automatycznie wykryte pasy",
             variable=self.batch_auto_align)
         self.batch_align_check.grid(row=2, column=0, columnspan=3, sticky="w", pady=(8, 2))
         orientation_frame = ttk.Frame(frame)
@@ -828,7 +828,7 @@ class App(tk.Tk):
                 ("auto", "horizontal", "vertical")[self.batch_orientation_selector.current()]))
         self.update_orientation_selectors()
         self.batch_advanced_check = ttk.Checkbutton(
-            frame, text="Rekonstrukcja zaawansowana (może interpolować brakujące wiersze)",
+            frame, text="Rekontrukcja eksperymentalna",
             variable=self.batch_advanced)
         self.batch_advanced_check.grid(row=4, column=0, columnspan=3, sticky="w", pady=2)
         ttk.Label(frame, text="Zdjęcia bez wykrytych pasów są zwykle pomijane; wyniki nie są nadpisywane.",
@@ -1208,7 +1208,7 @@ class App(tk.Tk):
             return
         result = self.result
         self.set_busy(True)
-        self.set_status("Trwa rekonstrukcja zaawansowana, proszę czekać...")
+        self.set_status("Trwa rekontrukcja eksperymentalna, proszę czekać...")
         self.advanced_executor = ThreadPoolExecutor(max_workers=1)
         self.advanced_future = self.advanced_executor.submit(advanced_repair, result)
         self.advanced_job = self.after(20, self.check_advanced)
@@ -1225,7 +1225,7 @@ class App(tk.Tk):
         if error is not None:
             self.variant.set("aligned")
             self.set_busy(False)
-            self.set_status("Nie udało się wykonać rekonstrukcji zaawansowanej.")
+            self.set_status("Nie udało się wykonać rekontrukcji eksperymentalnej.")
             self.show_result()
             messagebox.showerror(self.tr("Błąd rekonstrukcji"),
                                  f"{type(error).__name__}: {translate_detail(self.language, str(error))}")
@@ -1237,7 +1237,7 @@ class App(tk.Tk):
     def show_advanced_result(self):
         assert self.result is not None and self.advanced_result is not None
         advanced = self.advanced_result
-        parts = [("Zaawansowana: wyrównane pasy: {aligned}; korekty kolorów: {colors}; "
+        parts = [("Eksperymentalna: wyrównane pasy: {aligned}; korekty kolorów: {colors}; "
                   "interpolowane wiersze: {rows}. Wynik jest przybliżony; interpolacja nie odzyskuje oryginalnych danych.",
                   {"aligned": advanced.aligned_bands, "colors": advanced.color_bands,
                    "rows": advanced.reconstructed_rows})]

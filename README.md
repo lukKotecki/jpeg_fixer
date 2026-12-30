@@ -96,19 +96,19 @@ Matching identifiers and sampling do not guarantee correct tables or image conte
 
 The form has a separate automatic, horizontal, or vertical band orientation setting. It affects detection and repair of every image even when additional alignment is off; the report records the orientation used. The setting is locked during processing.
 
-**Also align detected bands automatically** is off by default. When enabled, it applies the same additional contextual alignment as **Align whole image** for an individual image. The report lists changed and skipped fragments, including the stationary reference fragment. Alignment is approximate and can skip uncertain fragments or introduce artifacts.
+**Align automatically detected bands** is on by default. It applies the same additional contextual alignment as **Align whole image** for an individual image. The report lists changed and skipped fragments, including the stationary reference fragment. Alignment is approximate and can skip uncertain fragments or introduce artifacts.
 
-**Advanced reconstruction** runs the additional preview variant described below and is off by default. When both options are enabled, advanced reconstruction's own alignment is used and the separate contextual whole-image alignment is skipped; they are different algorithms. The report lists aligned bands, color corrections and interpolated rows. An image without detected band boundaries can still be saved if a clearly empty section is identified and interpolated. Results with interpolated rows are marked with a warning.
+**Experimental reconstruction** runs the additional preview variant described below and is off by default. When both options are enabled, experimental reconstruction's own alignment is used and the separate contextual whole-image alignment is skipped; they are different algorithms. The report lists aligned bands, color corrections and interpolated rows. An image without detected band boundaries can still be saved if a clearly empty section is identified and interpolated. Results with interpolated rows are marked with a warning.
 
 Results are written as processing proceeds, with an `_auto` suffix and the original JPEG extension. A CSV report is saved in the output folder. **Stop** finishes the current image but does not start another, retaining a partial report. Closing the form during processing also requests a stop; the form can be closed after the current image finishes.
 
 After completion or stopping, **Show report** displays each file's status, output path and details. Selecting a row shows the full description. A filter shows errors, warnings, skipped and unprocessed files. Results saved despite detected limitations or possible loss of detail are marked as saved with a warning; the CSV also lists unprocessed files. A saved result is not proof of a successful reconstruction. Inspect all results, including those without warnings.
 
-Files with no detected bands are normally skipped, except for the advanced interpolation case above. Existing outputs are not overwritten. Errors and limitations are recorded in the report. Only the selected folder is processed, not subfolders. Use a separate output folder to avoid processing prior results again.
+Files with no detected bands are normally skipped, except for the experimental interpolation case above. Existing outputs are not overwritten. Errors and limitations are recorded in the report. Only the selected folder is processed, not subfolders. Use a separate output folder to avoid processing prior results again.
 
-### Advanced reconstruction
+### Experimental reconstruction
 
-Select **Advanced** under **Compare results**. Processing runs locally and can take longer. The resulting variant can be compared and saved; it is calculated from the automatic repair, not from manual edits.
+Select **Experimental** under **Compare results**. Processing runs locally and can take longer. The resulting variant can be compared and saved; it is calculated from the automatic repair, not from manual edits.
 
 The algorithm compares structure at detected band boundaries and searches both directions with single-pixel precision, up to 2,048 pixels and at most 40% of image width. Neighboring matching bands can move together. Uncertain or repetitive matches are skipped. It also cautiously adjusts colors at similar boundaries and can interpolate short, visibly empty rows between similar sections.
 
@@ -139,6 +139,8 @@ Hold **Ctrl** while right-dragging, or use **Ctrl + Shift** while left-dragging,
 **Align selection** compares available rows on both sides of each selected range and looks for matching image structure. The first or last band can be aligned to its sole neighbor. Each continuous range moves as a unit; disjoint ranges are analyzed separately and other rows remain unchanged.
 
 **Align whole image** works independently of the selection. It considers detected boundaries as well as boundaries and shifts created manually, and groups adjacent matching fragments. The reference is the group with the most manually edited rows or, if none were edited, the largest group. Alignment proceeds outward in both directions. If a connection to a neighbor is uncertain, subsequent fragments on that side are skipped until another manually edited fragment can serve as a new reference.
+
+Before contextual alignment, the application may also detect repeated wraparound edges near a margin and align them to the image edge, even when the displacement changes within a detected band. This heuristic requires sufficient evidence, does not work for every image, and can mistake an object edge for wraparound. It does not split manually merged bands.
 
 Both buttons protect manually shifted rows: subsequent automatic corrections cannot move them more than 10% of image width, rounded down to whole pixels, from their last manual position. Matches beyond the limit are skipped. A later manual change establishes a new reference position for the edited rows. Undo also restores the previous references; they are cleared when opening another image or reloading the current one.
 

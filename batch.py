@@ -67,7 +67,7 @@ def batch_repair(files: list[Path], destination: Path,
                     details += tr("; część szczegółów może być nieodwracalnie utracona")
                 advanced_result = advanced_repair(result) if advanced else None
                 if advanced_result is not None:
-                    details += tr("; rekonstrukcja zaawansowana: wyrównane pasy {aligned}, "
+                    details += tr("; rekontrukcja eksperymentalna: wyrównane pasy {aligned}, "
                                   "korekty kolorów {colors}, interpolowane wiersze {rows}",
                                   aligned=advanced_result.aligned_bands, colors=advanced_result.color_bands,
                                   rows=advanced_result.reconstructed_rows)
@@ -81,7 +81,7 @@ def batch_repair(files: list[Path], destination: Path,
                 else:
                     image = advanced_result.image if advanced_result is not None else result.aligned
                     if auto_align and advanced_result is not None:
-                        details += tr("; wybrano wyrównanie rekonstrukcji zaawansowanej; "
+                        details += tr("; wybrano wyrównanie rekontrukcji eksperymentalnej; "
                                       "osobne wyrównanie kontekstowe pominięto")
                     elif auto_align:
                         height = result.pixels.shape[0]

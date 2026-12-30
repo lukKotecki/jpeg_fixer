@@ -220,6 +220,58 @@ class RepairTests(unittest.TestCase):
         self.assertEqual((shifts, changed, skipped), ([-40, 0, 24], 2, 1))
         np.testing.assert_array_equal(np.array(aligned), expected)
 
+    def test_whole_image_aligns_wrapped_margins_and_detects_internal_change(self):
+        height, width = 256, 512
+        row = np.linspace(15, 235, width, dtype=np.uint8)
+        expected = np.broadcast_to(row[None, :, None], (height, width, 3)).copy()
+        for orientation in (1, 6):
+            for direction in (-1, 1):
+                with self.subTest(orientation=orientation, direction=direction):
+                    pixels = expected.copy()
+                    pixels[64:128] = np.roll(pixels[64:128], direction * 16, axis=1)
+                    pixels[128:] = np.roll(pixels[128:], direction * 32, axis=1)
+                    image = Image.fromarray(pixels)
+                    exif = image.getexif()
+                    exif[274] = orientation
+                    image.info["exif"] = exif.tobytes()
+                    image = ImageOps.exif_transpose(image)
+                    aligned, boundaries, shifts, changed, _ = align_ranges(
+                        image, orientation, [0, 64, 192, 256], [0, 0, 0],
+                        [(0, 256)], [64, 192], "context", 0, whole_image=True)
+                    self.assertEqual(boundaries, [0, 64, 128, 192, 256])
+                    self.assertEqual(shifts, [0, -direction * 16, -direction * 32, -direction * 32])
+                    self.assertEqual(changed, 3)
+                    target = Image.fromarray(expected)
+                    target.info["exif"] = exif.tobytes()
+                    np.testing.assert_array_equal(np.asarray(aligned), np.asarray(ImageOps.exif_transpose(target)))
+                    again, _, _, changed, _ = align_ranges(
+                        aligned, orientation, boundaries, shifts, [(0, height)], [64, 192],
+                        "context", 0, whole_image=True)
+                    self.assertEqual(changed, 0)
+                    np.testing.assert_array_equal(np.asarray(again), np.asarray(aligned))
+
+    def test_wrapped_margin_alignment_respects_manual_limit(self):
+        row = np.linspace(15, 235, 512, dtype=np.uint8)
+        pixels = np.broadcast_to(row[None, :, None], (256, 512, 3)).copy()
+        pixels[64:128] = np.roll(pixels[64:128], 16, axis=1)
+        pixels[128:] = np.roll(pixels[128:], 32, axis=1)
+        aligned, _, shifts, changed, _ = align_ranges(
+            Image.fromarray(pixels), 1, [0, 64, 192, 256], [0, -45, 0],
+            [(0, 256)], [64, 192], "context", 0, whole_image=True,
+            manual_references=((64, 128, 0),))
+        self.assertEqual((shifts, changed), ([0, -45, -77, -32], 2))
+        np.testing.assert_array_equal(np.asarray(aligned)[64:128], pixels[64:128])
+
+    def test_whole_image_does_not_treat_one_ordinary_edge_as_wrapped_margins(self):
+        pixels = np.full((128, 512, 3), 80, dtype=np.uint8)
+        pixels[:, 32:256] = 180
+        image = Image.fromarray(pixels)
+        aligned, _, shifts, changed, _ = align_ranges(
+            image, 1, [0, 64, 128], [0, 0], [(0, 128)], [64],
+            "context", 0, whole_image=True)
+        self.assertIs(aligned, image)
+        self.assertEqual((shifts, changed), ([0, 0], 0))
+
     def test_context_align_whole_image_follows_anchor_through_conflicting_neighbors(self):
         rng = np.random.default_rng(42)
         row = rng.integers(30, 200, (1024, 1), dtype=np.uint8)

@@ -16,7 +16,7 @@ EN = {
     "Automatyczna naprawa": "Automatic repair",
     "Ręczne przesunięcia": "Manual shifts",
     "Jasność i kolory": "Brightness and color",
-    "Zaawansowana": "Advanced",
+    "Eksperymentalna": "Experimental",
     "Wyrównanie": "Alignment",
     "Wyrównanie — orientacja pasów": "Alignment — band orientation",
     "Orientacja pasów:": "Band orientation:",
@@ -106,9 +106,8 @@ EN = {
     "Folder ze zdjęciami:": "Image folder:",
     "Folder na wyniki:": "Output folder:",
     "Wybierz...": "Browse...",
-    "Dodatkowo wyrównaj automatycznie wykryte pasy": "Also align detected bands automatically",
-    "Rekonstrukcja zaawansowana (może interpolować brakujące wiersze)":
-        "Advanced reconstruction (may interpolate missing rows)",
+    "Wyrównaj automatycznie wykryte pasy": "Align automatically detected bands",
+    "Rekontrukcja eksperymentalna": "Experimental reconstruction",
     "Zdjęcia bez wykrytych pasów są zwykle pomijane; wyniki nie są nadpisywane.":
         "Images without detected bands are usually skipped; existing files are not overwritten.",
     "Wybierz oba foldery i rozpocznij naprawę.": "Select both folders and start the repair.",
@@ -163,11 +162,11 @@ EN = {
         " Warning: {count} invalid Huffman codes; the result may contain additional artifacts.",
     " Uwaga: część szczegółów może być nieodwracalnie utracona.":
         " Warning: some details may be irretrievably lost.",
-    "Trwa rekonstrukcja zaawansowana, proszę czekać...": "Advanced reconstruction in progress, please wait...",
-    "Nie udało się wykonać rekonstrukcji zaawansowanej.": "Advanced reconstruction failed.",
+    "Trwa rekontrukcja eksperymentalna, proszę czekać...": "Experimental reconstruction in progress, please wait...",
+    "Nie udało się wykonać rekontrukcji eksperymentalnej.": "Experimental reconstruction failed.",
     "Błąd rekonstrukcji": "Reconstruction error",
-    "Zaawansowana: wyrównane pasy: {aligned}; korekty kolorów: {colors}; interpolowane wiersze: {rows}. Wynik jest przybliżony; interpolacja nie odzyskuje oryginalnych danych.":
-        "Advanced: aligned bands: {aligned}; color corrections: {colors}; interpolated rows: {rows}. The result is approximate; interpolation does not recover original data.",
+    "Eksperymentalna: wyrównane pasy: {aligned}; korekty kolorów: {colors}; interpolowane wiersze: {rows}. Wynik jest przybliżony; interpolacja nie odzyskuje oryginalnych danych.":
+        "Experimental: aligned bands: {aligned}; color corrections: {colors}; interpolated rows: {rows}. The result is approximate; interpolation does not recover original data.",
     " Błędne kody Huffmana: {count}.": " Invalid Huffman codes: {count}.",
     " Część szczegółów może być nieodwracalnie utracona.": " Some details may be irretrievably lost.",
     "Nieprawidłowe przesunięcie": "Invalid shift",
@@ -226,8 +225,8 @@ EN = {
     "Nieprawidłowe zakresy zaznaczenia.": "Invalid selection ranges.",
     "Wyrównanie całego zdjęcia wymaga pełnego zakresu.": "Whole-image alignment requires the full range.",
     "Nieprawidłowe punkty odniesienia ręcznego wyrównania.": "Invalid manual alignment references.",
-    "Niezgodne wymiary obrazu do rekonstrukcji zaawansowanej.":
-        "Image dimensions do not match for advanced reconstruction.",
+    "Niezgodne wymiary obrazu do rekontrukcji eksperymentalnej.":
+        "Image dimensions do not match for experimental reconstruction.",
     "Nieprawidłowe granice pasów.": "Invalid band boundaries.",
     "Wybrany plik nie jest obrazem JPEG.": "The selected file is not a JPEG image.",
     "Niezgodne wymiary oryginału i obrazu z referencją.": "Original and reference-based image dimensions differ.",
@@ -289,13 +288,13 @@ EN = {
     "; naprawa współczynników niedostępna: {error}": "; coefficient repair unavailable: {error}",
     "; błędne kody Huffmana: {count}": "; invalid Huffman codes: {count}",
     "; część szczegółów może być nieodwracalnie utracona": "; some details may be irretrievably lost",
-    "; rekonstrukcja zaawansowana: wyrównane pasy {aligned}, korekty kolorów {colors}, interpolowane wiersze {rows}":
-        "; advanced reconstruction: aligned bands {aligned}, color corrections {colors}, interpolated rows {rows}",
+    "; rekontrukcja eksperymentalna: wyrównane pasy {aligned}, korekty kolorów {colors}, interpolowane wiersze {rows}":
+        "; experimental reconstruction: aligned bands {aligned}, color corrections {colors}, interpolated rows {rows}",
     "; interpolowane wiersze są przybliżeniem, nie odzyskanymi danymi":
         "; interpolated rows are approximations, not recovered data",
     "; nie wykryto granic pasów": "; no band boundaries detected",
-    "; wybrano wyrównanie rekonstrukcji zaawansowanej; osobne wyrównanie kontekstowe pominięto":
-        "; advanced reconstruction alignment selected; separate context alignment skipped",
+    "; wybrano wyrównanie rekontrukcji eksperymentalnej; osobne wyrównanie kontekstowe pominięto":
+        "; experimental reconstruction alignment selected; separate context alignment skipped",
     "; dodatkowe wyrównanie: zmieniono {changed}, pominięto {skipped}":
         "; additional alignment: changed {changed}, skipped {skipped}",
     "; wynik wymaga oceny wizualnej": "; the result requires visual inspection",

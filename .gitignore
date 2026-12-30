@@ -18,6 +18,7 @@ build/
 # Local photographs, generated results and batch reports
 /bad jpeg/
 /good jpeg/
+/test jpeg/
 *.[jJ][pP][gG]
 *.[jJ][pP][eE][gG]
 *.[pP][nN][gG]

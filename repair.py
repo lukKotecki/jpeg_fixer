@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 from bisect import bisect_right
+from collections import Counter
 from io import BytesIO
 from pathlib import Path
 from typing import BinaryIO
@@ -350,6 +351,56 @@ def _displaced_boundary(above: np.ndarray, below: np.ndarray) -> bool:
     return score >= 0.65 and score >= original_score + 0.30
 
 
+def _wrapped_margin_ranges(pixels: np.ndarray, boundaries: list[int]) -> list[tuple[int, int, int]]:
+    width = pixels.shape[1]
+    margin = min(512, width // 10)
+    if margin < 8:
+        return []
+    samples = []
+    for first, last in zip(boundaries, boundaries[1:]):
+        for start in range(first, last, 16):
+            end = min(start + 16, last)
+            if end - start < 8:
+                continue
+            block = pixels[start:end].astype(np.int16)
+            edges = np.median(np.abs(np.diff(block, axis=1)).mean(axis=2), axis=0)
+            candidates = np.concatenate((edges[:margin], edges[-margin:]))
+            index = int(np.argmax(candidates))
+            position = index + 1 if index < margin else width - margin + index - margin
+            strength = float(candidates[index])
+            wrap = float(np.median(np.abs(block[:, 0] - block[:, -1]).mean(axis=1)))
+            shift = -position if position <= margin else width - position
+            if strength < max(10, 3 * float(np.percentile(edges, 90)), 1.1 * wrap):
+                shift = 0
+            samples.append((first, last, start, end, shift))
+
+    counts = Counter(shift for _, _, _, _, shift in samples if shift)
+    supported = {shift for shift, count in counts.items() if count >= 3}
+    if len(supported) < 2:
+        return []
+    ranges = []
+    for first, last in zip(boundaries, boundaries[1:]):
+        observations = [(start, end, shift) for band_first, _, start, end, shift in samples
+                        if band_first == first and shift in supported]
+        if len(observations) < 2:
+            continue
+        runs = []
+        for start, end, shift in observations:
+            if runs and runs[-1][2] == shift:
+                runs[-1] = (runs[-1][0], end, shift, runs[-1][3] + 1)
+            else:
+                runs.append((start, end, shift, 1))
+        runs = [run for run in runs if run[3] >= 2]
+        if not runs:
+            continue
+        cuts = [first]
+        cuts.extend((left[1] + right[0]) // 2 for left, right in zip(runs, runs[1:]))
+        cuts.append(last)
+        ranges.extend((start, end, run[2]) for start, end, run in zip(cuts, cuts[1:], runs)
+                      if start < end)
+    return ranges
+
+
 def align_segments(image: Image.Image, orientation: int, boundaries: list[int],
                    shifts: list[int], start: int, end: int, required: list[int],
                    method: str, direction: int) -> tuple[Image.Image, list[int], list[int], int, int]:
@@ -391,6 +442,19 @@ def align_ranges(image: Image.Image, orientation: int, boundaries: list[int],
         shifts = [shifts[bisect_right(boundaries, start) - 1] for start in points[:-1]]
         boundaries = points
         required = sorted(set(required) | (reference_points - {0, height}))
+    margin_changed = 0
+    if whole_image and not merged_boundaries:
+        for first, last, delta in _wrapped_margin_ranges(pixels, boundaries):
+            selected = [(a, b, shift) for a, b, shift in zip(boundaries, boundaries[1:], shifts)
+                        if a < last and b > first]
+            if (any(abs(shift + delta) >= width for _, _, shift in selected)
+                    or any(abs(shift + delta - reference) > width // 10
+                           for start, end, reference in manual_references
+                           for a, b, shift in selected if a < min(last, end) and b > max(first, start))):
+                continue
+            pixels[first:last] = np.roll(pixels[first:last], delta, axis=1)
+            boundaries, shifts = shift_segments(boundaries, shifts, first, last, delta, required)
+            margin_changed += len(selected)
     pieces = (ranges if method == "edge" or (method == "context" and not whole_image) else
               [(max(a, start), min(b, end))
                for start, end in ranges
@@ -426,7 +490,7 @@ def align_ranges(image: Image.Image, orientation: int, boundaries: list[int],
         anchor = pieces[anchor_index]
         pieces = ([anchor] + pieces[anchor_index + 1:] + list(reversed(pieces[:anchor_index])))
     new_boundaries, new_shifts = boundaries, shifts
-    changed = skipped = 0
+    changed, skipped = margin_changed, 0
     connected = {1: True, -1: True}
     for first, last in pieces:
         if anchor == (first, last):
@@ -504,7 +568,7 @@ def advanced_repair(result: Result) -> AdvancedResult:
     raw = image.transpose(_INVERSE_ORIENTATION[orientation]) if orientation != 1 else image
     pixels = np.array(raw.convert("RGB"), dtype=np.uint8)
     if pixels.shape[:2] != (height, width):
-        raise ValueError("Niezgodne wymiary obrazu do rekonstrukcji zaawansowanej.")
+        raise ValueError("Niezgodne wymiary obrazu do rekontrukcji eksperymentalnej.")
 
     color_bands = 0
     ends = [*result.boundaries[1:], height]

@@ -1983,7 +1983,16 @@ class BandInteractionTests(unittest.TestCase):
     def test_batch_form_validates_folders_and_processes_a_jpeg(self):
         app = self.make_app()
         app.run_batch()
-        self.assertFalse(app.batch_auto_align.get())
+        self.assertTrue(app.batch_auto_align.get())
+        self.assertFalse(app.batch_advanced.get())
+        self.assertEqual(app.batch_align_check.cget("text"), "Wyrównaj automatycznie wykryte pasy")
+        self.assertEqual(app.batch_advanced_check.cget("text"), "Rekontrukcja eksperymentalna")
+        app.language_choice.set("English")
+        app.change_language()
+        self.assertEqual(app.batch_align_check.cget("text"), "Align automatically detected bands")
+        self.assertEqual(app.batch_advanced_check.cget("text"), "Experimental reconstruction")
+        app.language_choice.set("Polski")
+        app.change_language()
         with patch("app.messagebox.showerror") as error:
             app.start_batch()
             self.assertTrue(error.called)
@@ -2039,6 +2048,8 @@ class BandInteractionTests(unittest.TestCase):
             app.run_batch()
             app.batch_source.set(str(source))
             app.batch_destination.set(str(output))
+            app.batch_align_check.invoke()
+            self.assertFalse(app.batch_auto_align.get())
             app.batch_align_check.invoke()
             self.assertTrue(app.batch_auto_align.get())
             with patch("batch.repair", return_value=result):
