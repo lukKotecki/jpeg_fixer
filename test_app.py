@@ -2017,7 +2017,7 @@ class BandInteractionTests(unittest.TestCase):
             self.wait_for(app, lambda: not app.busy)
             self.assertEqual(float(app.batch_progress["value"]), 1)
             self.assertEqual(float(app.batch_progress["maximum"]), 1)
-            self.assertIn("zapisano: 1", app.batch_progress_text.get())
+            self.assertIn("zapisano lub przeniesiono: 1", app.batch_progress_text.get())
             with Image.open(output / "photo_auto.jpg") as image:
                 self.assertEqual(image.format, "JPEG")
             self.assertEqual(photo.read_bytes(), original)
@@ -2166,13 +2166,14 @@ class BandInteractionTests(unittest.TestCase):
             Image.fromarray(pixels).save(source / "=saved.jpg")
             Image.fromarray(pixels).save(source / "warning.jpg")
             Image.new("RGB", (64, 64)).save(source / "intact.jpg")
+            Image.new("RGB", (64, 64)).save(source / "intact_warning.jpg")
             (source / "broken.jpg").write_bytes(b"not a JPEG")
             app.run_batch()
             app.batch_source.set(str(source))
             app.batch_destination.set(str(output))
             def repair_with_warning(path):
                 result = repair(path)
-                if path.name == "warning.jpg":
+                if path.name in ("warning.jpg", "intact_warning.jpg"):
                     result.dc_error = "Ograniczenie dekodowania"
                 return result
 
@@ -2197,7 +2198,8 @@ class BandInteractionTests(unittest.TestCase):
             rows = {table.item(item, "values")[0]: (item, table.item(item, "values"))
                     for item in table.get_children()}
             self.assertEqual(rows["=saved.jpg"][1][1], "zapisano")
-            self.assertEqual(rows["intact.jpg"][1][1], "pominięto")
+            self.assertEqual(rows["intact.jpg"][1][1], "przeniesiono")
+            self.assertEqual(rows["intact_warning.jpg"][1][1], "przeniesiono z ostrzeżeniem")
             self.assertEqual(rows["broken.jpg"][1][1], "błąd")
             self.assertEqual(rows["warning.jpg"][1][1], "zapisano z ostrzeżeniem")
             self.assertIn("Ograniczenie dekodowania", rows["warning.jpg"][1][3])
@@ -2207,7 +2209,7 @@ class BandInteractionTests(unittest.TestCase):
             self.assertIn(rows["broken.jpg"][1][3], details.get("1.0", "end"))
             filter_button.invoke()
             remaining = [table.item(item, "values")[0] for item in table.get_children()]
-            self.assertEqual(set(remaining), {"intact.jpg", "broken.jpg", "warning.jpg"})
+            self.assertEqual(set(remaining), {"broken.jpg", "warning.jpg", "intact_warning.jpg"})
             app.close_batch()
             app.run_batch()
             self.assertEqual(str(app.batch_report_button["state"]), "normal")
@@ -2236,10 +2238,10 @@ class BandInteractionTests(unittest.TestCase):
             with patch("batch.repair", side_effect=results):
                 app.batch_start_button.invoke()
                 self.wait_for(app, lambda: not app.busy)
-            self.assertEqual([entry[1] for entry in app.batch_report_entries], ["saved", "skipped"])
+            self.assertEqual([entry[1] for entry in app.batch_report_entries], ["saved", "copied"])
             with app.batch_report_path.open(encoding="utf-8-sig", newline="") as stream:
                 rows = list(csv.DictReader(stream))
-            self.assertEqual(rows[1]["status"], "skipped")
+            self.assertEqual(rows[1]["status"], "copied")
             self.assertIn("no band boundaries detected", rows[1]["details"])
             app.batch_report_button.invoke()
             app.update()
@@ -2256,8 +2258,7 @@ class BandInteractionTests(unittest.TestCase):
             filter_button = next(widget for widget in widgets if isinstance(widget, ttk.Checkbutton))
             self.assertEqual(table.heading("file")["text"], "File")
             filter_button.invoke()
-            self.assertEqual([table.item(item, "values")[0] for item in table.get_children()],
-                             ["skipped.jpg"])
+            self.assertEqual([table.item(item, "values")[0] for item in table.get_children()], [])
             app.close_batch()
             app.language_choice.set("Polski")
             app.language_selector.event_generate("<<ComboboxSelected>>")

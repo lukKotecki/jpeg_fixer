@@ -2,12 +2,14 @@ import tempfile
 import unittest
 from io import BytesIO
 from pathlib import Path
+import struct
 from unittest.mock import patch
 
 import numpy as np
 from PIL import Image, ImageOps
 
 from repair import (Result, _advanced_neighbor_shift, _best_shift, _boundaries, _correct,
+                    _embedded_thumbnail, _thumbnail_align,
                     advanced_repair, align_ranges, align_segments, image_orientation,
                     manual_repair, repair, shift_segments)
 from jpeg_dc import UnsupportedJPEG, _parse
@@ -409,8 +411,68 @@ class RepairTests(unittest.TestCase):
         image = Image.fromarray(pixels)
         result = Result(image, image, image, [32, 64], [0, 0], False, pixels, b"")
         advanced = advanced_repair(result)
-        self.assertEqual(advanced.aligned_bands, 2)
-        np.testing.assert_array_equal(np.array(advanced.image), expected)
+        self.assertEqual(advanced.aligned_bands, 1)
+        np.testing.assert_array_equal(np.array(advanced.image), np.roll(expected, 40, axis=1))
+
+    def test_thumbnail_alignment_finds_short_bands_and_rejects_unrelated_reference(self):
+        rng = np.random.default_rng(42)
+        original = Image.fromarray(rng.integers(10, 245, (48, 128, 3), dtype=np.uint8))
+        original = original.resize((1024, 384), Image.Resampling.BICUBIC)
+        thumbnail = original.resize((128, 48), Image.Resampling.LANCZOS)
+        expected = np.array(original)
+        pixels = expected.copy()
+        pixels[64:128] = np.roll(pixels[64:128], 40, axis=1)
+        pixels[128:192] = np.roll(pixels[128:192], 80, axis=1)
+        pixels[256:] = np.roll(pixels[256:], -120, axis=1)
+        image = Image.fromarray(pixels)
+
+        aligned, count = _thumbnail_align(image, 1, False, thumbnail, [])
+        self.assertEqual(count, 3)
+        np.testing.assert_array_equal(np.array(aligned), expected)
+        repeated, count = _thumbnail_align(aligned, 1, False, thumbnail, [])
+        self.assertEqual(count, 0)
+        np.testing.assert_array_equal(np.array(repeated), expected)
+
+        unrelated = Image.fromarray(rng.integers(10, 245, (48, 128, 3), dtype=np.uint8))
+        unchanged, count = _thumbnail_align(image, 1, False, unrelated, [])
+        self.assertEqual(count, 0)
+        np.testing.assert_array_equal(np.array(unchanged), pixels)
+
+        rotated = image.transpose(Image.Transpose.ROTATE_270)
+        aligned, count = _thumbnail_align(rotated, 6, False, thumbnail, [])
+        self.assertEqual(count, 3)
+        np.testing.assert_array_equal(np.array(aligned),
+                                      np.array(original.transpose(Image.Transpose.ROTATE_270)))
+
+        vertical_thumbnail = thumbnail.transpose(Image.Transpose.TRANSPOSE)
+        vertical_image = image.transpose(Image.Transpose.TRANSPOSE)
+        aligned, count = _thumbnail_align(vertical_image, 5, True, vertical_thumbnail, [])
+        self.assertEqual(count, 3)
+        np.testing.assert_array_equal(np.array(aligned),
+                                      np.array(original.transpose(Image.Transpose.TRANSPOSE)))
+
+    def test_repair_preserves_embedded_thumbnail_for_experimental_reconstruction(self):
+        stream = BytesIO()
+        Image.new("RGB", (64, 48), (30, 80, 120)).save(stream, format="JPEG")
+        thumbnail = stream.getvalue()
+        tiff = (b"II" + struct.pack("<HI", 42, 8)
+                + struct.pack("<HI", 0, 14)
+                + struct.pack("<H", 2)
+                + struct.pack("<HHII", 513, 4, 1, 44)
+                + struct.pack("<HHII", 514, 4, 1, len(thumbnail))
+                + struct.pack("<I", 0) + thumbnail)
+        exif = b"Exif\0\0" + tiff
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "photo.jpg"
+            Image.new("RGB", (128, 96), (30, 80, 120)).save(path, exif=exif)
+            with patch("repair.correct_dc", return_value=(b"", [], 0)):
+                result = repair(path)
+        extracted = _embedded_thumbnail(result.thumbnail_exif)
+        self.assertIsNotNone(extracted)
+        self.assertEqual(extracted.size, (64, 48))
+        self.assertIsNone(_embedded_thumbnail(b""))
+        with self.assertLogs("repair", level="WARNING"):
+            self.assertIsNone(_embedded_thumbnail(b"Exif\0\0II"))
 
     def test_advanced_repair_reduces_shift_and_color_error_in_both_orientations(self):
         rng = np.random.default_rng(42)

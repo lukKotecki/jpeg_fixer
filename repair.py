@@ -4,7 +4,9 @@ from dataclasses import dataclass, field
 from bisect import bisect_right
 from collections import Counter
 from io import BytesIO
+import logging
 from pathlib import Path
+import struct
 from typing import BinaryIO
 
 import numpy as np
@@ -12,6 +14,8 @@ from PIL import Image, ImageOps
 
 from jpeg_dc import UnsupportedJPEG, correct_dc
 from jpeg_header import rebuild_header
+
+_LOG = logging.getLogger(__name__)
 
 
 @dataclass
@@ -30,6 +34,7 @@ class Result:
     reference_note: str | None = None
     original_available: bool = True
     transposed: bool = False
+    thumbnail_exif: bytes = b""
 
 
 @dataclass
@@ -599,6 +604,124 @@ def _row_similarity(above: np.ndarray, below: np.ndarray) -> float:
     return float(np.dot(a, b) / norm) if norm > 400 else 0.0
 
 
+def _embedded_thumbnail(exif: bytes) -> Image.Image | None:
+    if not exif.startswith(b"Exif\0\0"):
+        return None
+    data = exif[6:]
+    try:
+        byte_order = {b"II": "<", b"MM": ">"}[data[:2]]
+        if struct.unpack_from(byte_order + "H", data, 2)[0] != 42:
+            raise ValueError("Invalid EXIF header")
+        first = struct.unpack_from(byte_order + "I", data, 4)[0]
+        count = struct.unpack_from(byte_order + "H", data, first)[0]
+        second = struct.unpack_from(byte_order + "I", data, first + 2 + count * 12)[0]
+        if not second:
+            return None
+        count = struct.unpack_from(byte_order + "H", data, second)[0]
+        tags = {}
+        for index in range(count):
+            tag, kind, length, value = struct.unpack_from(
+                byte_order + "HHII", data, second + 2 + index * 12)
+            if tag in (513, 514) and kind == 4 and length == 1:
+                tags[tag] = value
+        if 513 not in tags or 514 not in tags:
+            return None
+        start, length = tags[513], tags[514]
+        if length < 4 or start > len(data) or length > len(data) - start:
+            raise ValueError("Invalid EXIF thumbnail location")
+        with Image.open(BytesIO(data[start:start + length])) as thumbnail:
+            if thumbnail.format != "JPEG" or max(thumbnail.size) > 1024:
+                raise ValueError("Unsupported EXIF thumbnail")
+            return thumbnail.convert("RGB")
+    except (KeyError, struct.error, OSError, ValueError, Image.DecompressionBombError) as error:
+        _LOG.warning("Cannot read embedded JPEG thumbnail: %s", error)
+        return None
+
+
+def _thumbnail_align(image: Image.Image, orientation: int, transposed: bool,
+                     thumbnail: Image.Image, boundaries: list[int]) -> tuple[Image.Image, int]:
+    raw = image.transpose(_INVERSE_ORIENTATION[orientation]) if orientation != 1 else image
+    if transposed:
+        thumbnail = thumbnail.transpose(Image.Transpose.TRANSPOSE)
+    width, height = raw.size
+    if (min(thumbnail.size) < 32 or thumbnail.width > width or thumbnail.height > height
+            or abs(thumbnail.width / thumbnail.height - width / height) > width / height * 0.02):
+        return image, 0
+    if thumbnail.width > 320:
+        thumbnail = thumbnail.resize((320, round(thumbnail.height * 320 / thumbnail.width)),
+                                     Image.Resampling.LANCZOS)
+    small_width = thumbnail.width
+    reference = np.asarray(thumbnail.resize((small_width, height), Image.Resampling.BILINEAR))
+    sample = np.asarray(raw.convert("RGB").resize((small_width, height), Image.Resampling.LANCZOS))
+    points = sorted(set(range(0, height, 16)) | set(boundaries) | {height})
+    max_shift = min(int(small_width * 0.4), int(2048 * small_width / width))
+    if max_shift < 1:
+        return image, 0
+    shifts = np.arange(-max_shift, max_shift + 1)
+    scores = np.zeros((len(points) - 1, len(shifts)))
+    for row, (first, last) in enumerate(zip(points, points[1:])):
+        target = reference[first:last].mean(axis=0)
+        moving = sample[first:last].mean(axis=0)
+        for index, shift in enumerate(shifts):
+            a = target[max(0, shift):min(small_width, small_width + shift)]
+            b = moving[max(0, -shift):min(small_width, small_width - shift)]
+            a, b = a - a.mean(axis=0), b - b.mean(axis=0)
+            norm_a, norm_b = np.linalg.norm(a), np.linalg.norm(b)
+            if min(norm_a, norm_b) >= 8 * np.sqrt(a.size):
+                scores[row, index] = np.sum(a * b) / (norm_a * norm_b)
+
+    if np.count_nonzero(scores.max(axis=1) >= 0.9) < max(4, len(scores) * 0.3):
+        return image, 0
+
+    best = np.empty_like(scores)
+    previous = np.zeros(scores.shape, dtype=np.int32)
+    best[0] = scores[0]
+    penalty = 0.005 * (shifts[:, None] != shifts[None, :])
+    for row in range(1, len(scores)):
+        candidates = best[row - 1, :, None] - penalty
+        previous[row] = np.argmax(candidates, axis=0)
+        best[row] = scores[row] + np.max(candidates, axis=0)
+    route = [int(np.argmax(best[-1]))]
+    for row in range(len(scores) - 1, 0, -1):
+        route.append(int(previous[row, route[-1]]))
+    route.reverse()
+
+    pixels = np.array(raw.convert("RGB"))
+    changed = 0
+    previous_end, previous_delta = -1, 0
+    first = 0
+    while first < len(route):
+        last = first + 1
+        while last < len(route) and route[last] == route[first]:
+            last += 1
+        index = route[first]
+        if 0 < index < len(shifts) - 1 and shifts[index]:
+            estimates = []
+            for row in range(first, last):
+                left, middle, right = scores[row, index - 1:index + 2]
+                curvature = left - 2 * middle + right
+                if middle >= 0.9 and curvature < -1e-6:
+                    fraction = np.clip(0.5 * (left - right) / curvature, -0.5, 0.5)
+                    estimates.append((shifts[index] + fraction) * width / small_width)
+            delta = round(float(np.median(estimates))) if estimates else round(
+                int(shifts[index]) * width / small_width)
+            for row in range(first, last):
+                if (delta and scores[row, index] >= 0.8
+                        and scores[row, index] >= scores[row, max_shift] + 0.025):
+                    pixels[points[row]:points[row + 1]] = np.roll(
+                        pixels[points[row]:points[row + 1]], delta, axis=1)
+                    if previous_end != points[row] or previous_delta != delta:
+                        changed += 1
+                    previous_end, previous_delta = points[row + 1], delta
+        first = last
+    if not changed:
+        return image, 0
+    aligned = Image.fromarray(pixels)
+    if orientation != 1:
+        aligned = aligned.transpose(_FORWARD_ORIENTATION[orientation])
+    return aligned, changed
+
+
 def advanced_repair(result: Result) -> AdvancedResult:
     """Refine detected band seams and interpolate clearly blank interior rows."""
     height, width = result.pixels.shape[:2]
@@ -606,9 +729,13 @@ def advanced_repair(result: Result) -> AdvancedResult:
     image = result.aligned
     aligned_bands = 0
     if result.boundaries:
-        image, _, _, aligned_bands, _ = align_ranges(
+        image, points, shifts, aligned_bands, _ = align_ranges(
             image, orientation, [0, *result.boundaries, height], [0, *result.shifts],
+            [(0, height)], result.boundaries, "context", 0, whole_image=True)
+        image, _, _, extra_aligned, _ = align_ranges(
+            image, orientation, points, shifts,
             [(0, height)], result.boundaries, "advanced_neighbor", 0)
+        aligned_bands += extra_aligned
     raw = image.transpose(_INVERSE_ORIENTATION[orientation]) if orientation != 1 else image
     pixels = np.array(raw.convert("RGB"), dtype=np.uint8)
     if pixels.shape[:2] != (height, width):
@@ -668,6 +795,11 @@ def advanced_repair(result: Result) -> AdvancedResult:
         image = Image.fromarray(pixels)
         if orientation != 1:
             image = image.transpose(_FORWARD_ORIENTATION[orientation])
+    thumbnail = _embedded_thumbnail(result.thumbnail_exif)
+    if thumbnail is not None:
+        image, refined = _thumbnail_align(
+            image, orientation, result.transposed, thumbnail, result.boundaries)
+        aligned_bands += refined
     return AdvancedResult(image, aligned_bands, color_bands, reconstructed_rows)
 
 
@@ -711,6 +843,7 @@ def repair(path: Path, reference: Path | None = None, *, band_orientation: str =
     if band_orientation not in ("auto", "horizontal", "vertical"):
         raise ValueError("Nieprawidłowa orientacja pasów.")
     data = path.read_bytes()
+    original_data = data
     reference_note = None
     original_available = True
     if reference is not None:
@@ -783,6 +916,10 @@ def repair(path: Path, reference: Path | None = None, *, band_orientation: str =
     aligned_image = _to_rgb(aligned_output, exif)
     original = (_to_rgb(original_pixels, exif) if original_available
                 else Image.new("RGB", aligned_image.size, "#242424"))
+    thumbnail_exif = b""
+    if original_available and original_data.startswith(b"\xff\xd8"):
+        with Image.open(BytesIO(original_data)) as source:
+            thumbnail_exif = source.info.get("exif", b"")
     return Result(original, _to_rgb(color_output, exif), aligned_image,
                   boundaries, shifts, clipped, pixels, exif, dc_rows, dc_error, dc_invalid_codes,
-                  reference_note, original_available, transposed)
+                  reference_note, original_available, transposed, thumbnail_exif)

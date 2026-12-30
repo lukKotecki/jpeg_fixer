@@ -95,7 +95,7 @@ class JpegDCTests(unittest.TestCase):
                 correct_dc(path.read_bytes())
             self.assertTrue(repair(path).dc_error)
 
-    def test_batch_skips_intact_and_existing_files_and_reports_errors(self):
+    def test_batch_copies_intact_skips_existing_and_reports_errors(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "source"
             output = Path(directory) / "output"
@@ -113,14 +113,61 @@ class JpegDCTests(unittest.TestCase):
             updates = []
             report, saved, skipped, errors = batch_repair(
                 inputs, output, lambda *args: updates.append(args))
-            self.assertEqual((saved, skipped, errors), (1, 2, 1))
+            self.assertEqual((saved, skipped, errors), (2, 1, 1))
             self.assertEqual(len(updates), 4)
             self.assertEqual((output / "existing_auto.jpg").read_bytes(), b"do not overwrite")
+            self.assertEqual((output / "intact.jpg").read_bytes(), before["intact.jpg"])
             self.assertEqual({p.name: p.read_bytes() for p in inputs}, before)
             with Image.open(output / "damaged_auto.jpeg") as image:
                 self.assertEqual(image.format, "JPEG")
             with report.open(encoding="utf-8-sig", newline="") as stream:
-                self.assertEqual(len(list(csv.DictReader(stream))), 4)
+                rows = {row["plik"]: row for row in csv.DictReader(stream)}
+            self.assertEqual(len(rows), 4)
+            self.assertEqual((rows["intact.jpg"]["status"], rows["intact.jpg"]["wynik"]),
+                             ("przeniesiono", "intact.jpg"))
+
+    def test_batch_does_not_overwrite_existing_copy_and_reports_warning(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / "source", root / "output"
+            source.mkdir()
+            output.mkdir()
+            photo = source / "photo.jpg"
+            Image.new("RGB", (64, 64)).save(photo, progressive=True)
+            original = photo.read_bytes()
+            report, saved, skipped, errors = batch_repair([photo], output, lambda *_: None)
+            self.assertEqual((saved, skipped, errors), (1, 0, 0))
+            self.assertEqual((output / "photo.jpg").read_bytes(), original)
+            with report.open(encoding="utf-8-sig", newline="") as stream:
+                entry = next(csv.DictReader(stream))
+            self.assertEqual(entry["status"], "przeniesiono z ostrzeżeniem")
+            self.assertIn("naprawa współczynników niedostępna", entry["szczegoly"])
+
+            (output / "photo.jpg").write_bytes(b"existing content")
+            report, saved, skipped, errors = batch_repair([photo], output, lambda *_: None)
+            self.assertEqual((saved, skipped, errors), (0, 1, 0))
+            self.assertEqual((output / "photo.jpg").read_bytes(), b"existing content")
+            self.assertEqual(photo.read_bytes(), original)
+            with report.open(encoding="utf-8-sig", newline="") as stream:
+                entry = next(csv.DictReader(stream))
+            self.assertEqual((entry["status"], entry["wynik"]), ("pominięto", "photo.jpg"))
+
+    def test_batch_copy_error_is_reported(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / "output"
+            output.mkdir()
+            source = root / "photo.jpg"
+            Image.new("RGB", (64, 64)).save(source)
+            original = source.read_bytes()
+            with patch("batch.shutil.copyfileobj", side_effect=OSError("copy failed")):
+                report, saved, skipped, errors = batch_repair([source], output, lambda *_: None)
+            self.assertEqual((saved, skipped, errors), (0, 0, 1))
+            self.assertEqual(source.read_bytes(), original)
+            with report.open(encoding="utf-8-sig", newline="") as stream:
+                entry = next(csv.DictReader(stream))
+            self.assertEqual(entry["status"], "błąd")
+            self.assertIn("copy failed", entry["szczegoly"])
 
     def test_batch_stop_finishes_current_file_and_reports_unprocessed_files(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -314,20 +361,41 @@ class JpegDCTests(unittest.TestCase):
             self.assertEqual(entry["status"], "błąd")
             self.assertIn("Błąd wyrównania", entry["szczegoly"])
 
-    def test_batch_alignment_still_skips_images_without_detected_bands(self):
+    def test_batch_alignment_copies_images_without_detected_bands(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
+            output = root / "output"
+            output.mkdir()
+            source = root / "photo.jpg"
+            source.write_bytes(b"original")
             image = Image.new("RGB", (32, 32))
             result = Result(image, image, image, [], [], False,
                             np.zeros((32, 32, 3), dtype=np.uint8), b"")
             with patch("batch.repair", return_value=result), patch("batch.align_ranges") as align:
                 report, saved, skipped, errors = batch_repair(
-                    [root / "photo.jpg"], root, lambda *_: None, auto_align=True)
+                    [source], output, lambda *_: None, auto_align=True)
             align.assert_not_called()
-            self.assertEqual((saved, skipped, errors), (0, 1, 0))
-            self.assertFalse((root / "photo_auto.jpg").exists())
+            self.assertEqual((saved, skipped, errors), (1, 0, 0))
+            self.assertEqual((output / "photo.jpg").read_bytes(), b"original")
+            self.assertFalse((output / "photo_auto.jpg").exists())
             with report.open(encoding="utf-8-sig", newline="") as stream:
-                self.assertIn("nie wykryto granic pasów", next(csv.DictReader(stream))["szczegoly"])
+                entry = next(csv.DictReader(stream))
+            self.assertEqual(entry["status"], "przeniesiono")
+            self.assertIn("nie wykryto granic pasów", entry["szczegoly"])
+
+    def test_batch_saves_dc_corrected_image_without_detected_band_boundaries(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            image = Image.new("RGB", (32, 32), "red")
+            result = Result(image, image, image, [], [], False,
+                            np.zeros((32, 32, 3), dtype=np.uint8), b"", dc_rows=[16])
+            with patch("batch.repair", return_value=result):
+                report, saved, skipped, errors = batch_repair(
+                    [root / "photo.jpg"], root, lambda *_: None, auto_align=True)
+            self.assertEqual((saved, skipped, errors), (1, 0, 0))
+            self.assertTrue((root / "photo_auto.jpg").exists())
+            with report.open(encoding="utf-8-sig", newline="") as stream:
+                self.assertEqual(next(csv.DictReader(stream))["status"], "zapisano")
 
     def test_batch_advanced_saves_reconstructed_rows_and_warns_in_report(self):
         rng = np.random.default_rng(7)
@@ -377,7 +445,42 @@ class JpegDCTests(unittest.TestCase):
             with report.open(encoding="utf-8-sig", newline="") as stream:
                 detail = next(csv.DictReader(stream))["szczegoly"]
             self.assertIn("wyrównane pasy 1", detail)
-            self.assertIn("osobne wyrównanie kontekstowe pominięto", detail)
+            self.assertIn("wyrównanie kontekstowe wykonano przed", detail)
+
+    def test_batch_thumbnail_refinement_runs_only_for_experimental_option(self):
+        image = Image.new("RGB", (128, 64), (40, 50, 60))
+        refined = Image.new("RGB", (128, 64), (90, 100, 110))
+        result = Result(image, image, image, [32], [0], False,
+                        np.array(image), b"")
+        thumbnail = Image.new("RGB", (64, 32))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for enabled in (False, True):
+                output = root / str(enabled)
+                output.mkdir()
+                with self.subTest(experimental=enabled), \
+                        patch("batch.repair", return_value=result), \
+                        patch("repair._embedded_thumbnail", return_value=thumbnail), \
+                        patch("repair._thumbnail_align", return_value=(refined, 1)) as refine:
+                    report, saved, skipped, errors = batch_repair(
+                        [root / "photo.jpg"], output, lambda *_: None,
+                        auto_align=True, advanced=enabled)
+                    self.assertEqual((saved, skipped, errors), (1, 0, 0))
+                    self.assertEqual(refine.call_count, int(enabled))
+                    encoded = BytesIO()
+                    save_jpeg(refined if enabled else image, encoded)
+                    self.assertEqual((output / "photo_auto.jpg").read_bytes(), encoded.getvalue())
+
+    def test_batch_saves_thumbnail_alignment_without_detected_boundaries(self):
+        image = Image.new("RGB", (128, 64), (40, 50, 60))
+        result = Result(image, image, image, [], [], False, np.array(image), b"")
+        with tempfile.TemporaryDirectory() as directory, \
+                patch("batch.repair", return_value=result), \
+                patch("repair._embedded_thumbnail", return_value=Image.new("RGB", (64, 32))), \
+                patch("repair._thumbnail_align", return_value=(image, 1)):
+            report, saved, skipped, errors = batch_repair(
+                [Path(directory) / "photo.jpg"], Path(directory), lambda *_: None, advanced=True)
+            self.assertEqual((saved, skipped, errors), (1, 0, 0))
 
     def test_batch_advanced_failure_is_reported_without_creating_output(self):
         with tempfile.TemporaryDirectory() as directory:

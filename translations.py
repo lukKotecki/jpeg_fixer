@@ -108,8 +108,8 @@ EN = {
     "Wybierz...": "Browse...",
     "Wyrównaj automatycznie wykryte pasy": "Align automatically detected bands",
     "Rekontrukcja eksperymentalna": "Experimental reconstruction",
-    "Zdjęcia bez wykrytych pasów są zwykle pomijane; wyniki nie są nadpisywane.":
-        "Images without detected bands are usually skipped; existing files are not overwritten.",
+    "Zdjęcia bez wykrytych pasów są kopiowane bez zmian; wyniki nie są nadpisywane.":
+        "Images without detected bands are copied unchanged; existing files are not overwritten.",
     "Wybierz oba foldery i rozpocznij naprawę.": "Select both folders and start the repair.",
     "Rozpocznij": "Start",
     "Zatrzymaj": "Stop",
@@ -148,8 +148,8 @@ EN = {
     "Błąd naprawy folderu": "Folder repair error",
     "Naprawa zatrzymana": "Repair stopped",
     "Naprawa zakończona": "Repair complete",
-    "{title}. Przetworzono: {completed}/{total}; zapisano: {saved}; pominięto: {skipped}; błędy: {errors}. Raport: {report}":
-        "{title}. Processed: {completed}/{total}; saved: {saved}; skipped: {skipped}; errors: {errors}. Report: {report}",
+    "{title}. Przetworzono: {completed}/{total}; zapisano lub przeniesiono: {saved}; pominięto: {skipped}; błędy: {errors}. Raport: {report}":
+        "{title}. Processed: {completed}/{total}; saved or copied: {saved}; skipped: {skipped}; errors: {errors}. Report: {report}",
     "Referencja: {name}": "Reference: {name}",
     "Referencja: {name}. {note}": "Reference: {name}. {note}",
     "Analizowanie obrazu, proszę czekać...": "Analyzing image, please wait...",
@@ -278,6 +278,8 @@ EN = {
     "nie przetworzono": "not processed",
     "przerwano": "stopped",
     "pominięto": "skipped",
+    "przeniesiono": "copied",
+    "przeniesiono z ostrzeżeniem": "copied with warning",
     "błąd": "error",
     "zapisano": "saved",
     "zapisano z ostrzeżeniem": "saved with warning",
@@ -293,8 +295,10 @@ EN = {
     "; interpolowane wiersze są przybliżeniem, nie odzyskanymi danymi":
         "; interpolated rows are approximations, not recovered data",
     "; nie wykryto granic pasów": "; no band boundaries detected",
-    "; wybrano wyrównanie rekontrukcji eksperymentalnej; osobne wyrównanie kontekstowe pominięto":
-        "; experimental reconstruction alignment selected; separate context alignment skipped",
+    "; nie wykryto granic pasów; skopiowano oryginał bez zmian":
+        "; no band boundaries detected; original copied unchanged",
+    "; wyrównanie kontekstowe wykonano przed rekontrukcją eksperymentalną":
+        "; contextual alignment performed before experimental reconstruction",
     "; dodatkowe wyrównanie: zmieniono {changed}, pominięto {skipped}":
         "; additional alignment: changed {changed}, skipped {skipped}",
     "; wynik wymaga oceny wizualnej": "; the result requires visual inspection",

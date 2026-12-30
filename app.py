@@ -831,7 +831,7 @@ class App(tk.Tk):
             frame, text="Rekontrukcja eksperymentalna",
             variable=self.batch_advanced)
         self.batch_advanced_check.grid(row=4, column=0, columnspan=3, sticky="w", pady=2)
-        ttk.Label(frame, text="Zdjęcia bez wykrytych pasów są zwykle pomijane; wyniki nie są nadpisywane.",
+        ttk.Label(frame, text="Zdjęcia bez wykrytych pasów są kopiowane bez zmian; wyniki nie są nadpisywane.",
                   wraplength=560).grid(row=5, column=0, columnspan=3, sticky="w", pady=(2, 2))
         self.batch_progress = ttk.Progressbar(frame, mode="determinate", maximum=100, value=0)
         self.batch_progress.grid(row=6, column=0, columnspan=3, sticky="ew", pady=(8, 2))
@@ -987,8 +987,9 @@ class App(tk.Tk):
         table.tag_configure("pominięto", foreground="#805000")
         table.tag_configure("nie przetworzono", foreground="#805000")
         table.tag_configure("zapisano z ostrzeżeniem", foreground="#805000")
+        table.tag_configure("przeniesiono z ostrzeżeniem", foreground="#805000")
         table.tag_configure("error", foreground="#a00000")
-        for tag in ("skipped", "not processed", "saved with warning"):
+        for tag in ("skipped", "not processed", "saved with warning", "copied with warning"):
             table.tag_configure(tag, foreground="#805000")
         vertical = ttk.Scrollbar(table_frame, orient="vertical", command=table.yview)
         horizontal = ttk.Scrollbar(table_frame, orient="horizontal", command=table.xview)
@@ -1019,7 +1020,7 @@ class App(tk.Tk):
         def populate():
             table.delete(*table.get_children())
             for entry in entries:
-                if not problems_only.get() or entry[1] not in ("zapisano", "saved"):
+                if not problems_only.get() or entry[1] not in ("zapisano", "saved", "przeniesiono", "copied"):
                     table.insert("", "end", values=entry, tags=(entry[1],))
             show_details()
 
@@ -1078,7 +1079,7 @@ class App(tk.Tk):
         self.batch_progress.configure(value=completed)
         stopped = self.batch_stop_event.is_set() and completed < self.batch_total
         title = "Naprawa zatrzymana" if stopped else "Naprawa zakończona"
-        summary_key = ("{title}. Przetworzono: {completed}/{total}; zapisano: {saved}; "
+        summary_key = ("{title}. Przetworzono: {completed}/{total}; zapisano lub przeniesiono: {saved}; "
                        "pominięto: {skipped}; błędy: {errors}. Raport: {report}")
         values = {"title": title, "completed": completed, "total": self.batch_total,
                   "saved": saved, "skipped": skipped, "errors": errors, "report": report}

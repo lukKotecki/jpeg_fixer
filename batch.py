@@ -1,4 +1,5 @@
 import csv
+import shutil
 import time
 from pathlib import Path
 from typing import Callable
@@ -73,16 +74,22 @@ def batch_repair(files: list[Path], destination: Path,
                                   rows=advanced_result.reconstructed_rows)
                     if advanced_result.reconstructed_rows:
                         details += tr("; interpolowane wiersze są przybliżeniem, nie odzyskanymi danymi")
-                if (not result.boundaries
-                        and (advanced_result is None or not advanced_result.reconstructed_rows)):
-                    skipped += 1
-                    status, output_name = tr("pominięto"), ""
-                    details += tr("; nie wykryto granic pasów")
+                if (not result.boundaries and not result.dc_rows and
+                        (advanced_result is None or not (advanced_result.aligned_bands
+                                                         or advanced_result.reconstructed_rows))):
+                    output = destination / path.name
+                    with path.open("rb") as source, output.open("xb") as target:
+                        shutil.copyfileobj(source, target)
+                    saved += 1
+                    status = tr("przeniesiono z ostrzeżeniem"
+                                if result.dc_error or result.dc_invalid_codes or result.clipped
+                                else "przeniesiono")
+                    output_name = output.name
+                    details += tr("; nie wykryto granic pasów; skopiowano oryginał bez zmian")
                 else:
                     image = advanced_result.image if advanced_result is not None else result.aligned
                     if auto_align and advanced_result is not None:
-                        details += tr("; wybrano wyrównanie rekontrukcji eksperymentalnej; "
-                                      "osobne wyrównanie kontekstowe pominięto")
+                        details += tr("; wyrównanie kontekstowe wykonano przed rekontrukcją eksperymentalną")
                     elif auto_align:
                         height = result.pixels.shape[0]
                         image, _, _, changed, unchanged = align_ranges(
