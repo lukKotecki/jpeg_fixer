@@ -360,7 +360,8 @@ def align_segments(image: Image.Image, orientation: int, boundaries: list[int],
 def align_ranges(image: Image.Image, orientation: int, boundaries: list[int],
                  shifts: list[int], ranges: list[tuple[int, int]], required: list[int],
                  method: str, direction: int, *, whole_image: bool = False,
-                 manual_references: tuple[tuple[int, int, int], ...] = ()
+                 manual_references: tuple[tuple[int, int, int], ...] = (),
+                 merged_boundaries: tuple[int, ...] = ()
                  ) -> tuple[Image.Image, list[int], list[int], int, int]:
     if (method not in ("neighbor", "advanced_neighbor", "edge", "context") or direction not in (-1, 0, 1)
             or (direction == 0 and method == "edge") or (method == "context" and direction != 0)
@@ -375,6 +376,8 @@ def align_ranges(image: Image.Image, orientation: int, boundaries: list[int],
         raise ValueError("Nieprawidłowe zakresy zaznaczenia.")
     if whole_image and ranges != [(0, height)]:
         raise ValueError("Wyrównanie całego zdjęcia wymaga pełnego zakresu.")
+    if merged_boundaries and (not whole_image or not set(merged_boundaries).issubset(boundaries[1:-1])):
+        raise ValueError("Nieprawidłowe granice połączonych pasów.")
     if (manual_references and method != "context"
             or any(not 0 <= first < last <= height or abs(shift) >= width
                    for first, last, shift in manual_references)
@@ -398,6 +401,9 @@ def align_ranges(image: Image.Image, orientation: int, boundaries: list[int],
         for first, last in pieces:
             if (grouped and grouped[-1][1] == first
                     and any(start < first < end for start, end in ranges)):
+                if first in merged_boundaries:
+                    grouped[-1] = (grouped[-1][0], last)
+                    continue
                 above_rgb = pixels[max(0, first - 2):first].mean(axis=0)
                 below_rgb = pixels[first:min(first + 2, last)].mean(axis=0)
                 if (_row_similarity(above_rgb, below_rgb) >= 0.3

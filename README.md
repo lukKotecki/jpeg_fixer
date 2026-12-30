@@ -27,7 +27,17 @@ The interface currently starts in Polish. Use the **English / Polski** selector 
 
 ## Install and run from scratch on Windows
 
-The application runs from source; there is no prebuilt `.exe`. An internet connection is needed for the initial installation. The project was tested on Windows with Python 3.15.3.
+The ready-made [JPEG_Fixer.exe](JPEG_Fixer.exe) starts the application directly on Windows, without a console or a separate Python command. The current build was tested on Windows with Python 3.15.3.
+
+Download the EXE from a GitHub release or build it again from source:
+
+```powershell
+.\build_exe.ps1
+```
+
+The script installs PyInstaller and creates `JPEG_Fixer.exe` in the project directory.
+
+### Run from source
 
 1. **Install Python 3.10 or later.** Download and run the installer from the [Python downloads page for Windows](https://www.python.org/downloads/windows/). Also install `pip`, the `py` launcher and Tcl/Tk (`tkinter`) if the installer offers those options. After installation, open a new PowerShell window and check the version:
 
@@ -110,11 +120,17 @@ Click a detected band in either preview or select it from the list. Dashed lines
 
 In the descriptions below, “rows” and “width” refer to the working axes: for bands displayed vertically, they correspond to image columns and height. The **Top/Bottom** controls adjust selection ends along those axes and can therefore correspond to the sides of the image.
 
-Hover over **?** beside the selection controls, or focus it with Tab, for mouse instructions.
+The **Navigation - shortcuts** button opens a window describing keyboard shortcuts, selection and mouse navigation.
+
+**Ctrl+A** selects the whole image. Left- or right-clicking at least 10 screen pixels outside the image clears all selected ranges. Closer to the edge, the row (or column, depending on orientation) of the nearest image pixel is selected.
 
 Manual editing selects **detected bands** by default. **Bands: detected / small** switches between detected bands and fragments of up to 32 rows without changing the automatic correction; earlier manual boundaries are retained. Switching does not change the current selection. Hold **Ctrl** and left-click another fragment to add or deselect it. Disjoint selections are supported. Manual shifts and **Align selection** affect only selected ranges while preserving their existing relative shifts.
 
 Hold the **right mouse button** and drag over either preview to select entire image rows across one or more bands. The selection on the original is shown with a yellow pattern. Drag in either direction, then move the selection by dragging with the left button, using the slider or entering a value. EXIF rotation can make rows appear vertical.
+
+**Double right-click** splits the larger band at the selected row or column. In the menu at the pointer, choose which part includes the 1-pixel strip: up/down or left/right, according to the displayed orientation. The chosen part becomes selected; a direction is disabled if it would leave an empty band. **Cancel** leaves the split unchanged. Splitting does not move pixels and can be undone with **Ctrl+Z**. The manual boundary remains available after further shifts and changes of band mode.
+
+Select exactly two complete adjacent bands, for example by left-clicking the first and **Ctrl**-clicking the second. Middle-click inside the selection to merge them into one block. The image and existing differences in shifts remain unchanged, and subsequent movement applies to the whole block. The merge can be undone with **Ctrl+Z**, or the band can be split again.
 
 Alternatively, hold **Shift** and left-drag to select a range. **Shift + click** selects rows from the last selection anchor to the clicked point; subsequent Shift-clicks keep that anchor. Without an earlier selection, one row is selected.
 
@@ -132,7 +148,7 @@ Both alignment operations search in either direction, up to approximately 40% of
 
 **Top +/−** and **Bottom +/−** expand or shrink the active selection by exactly one pixel row in the working orientation. A selection can begin or end inside a detected band. Only selected rows change when moved; their earlier relative shifts remain intact. Clicking without dragging selects one current band. “Top” and “bottom” can appear at the sides. Blue lines indicate manually created boundaries.
 
-**+**, **−** and **Fit**, to the right of the selection controls, zoom both previews; the mouse wheel over an image can also be used. In a narrow window the selection description moves below the buttons. Maximum zoom is 32 times the fitted size, potentially less for large images because of the preview-size limit. Scrollbars and middle-button panning are available when zoomed in.
+The mouse wheel zooms the preview under the pointer; the other stays fitted and shows a red frame around the visible area. Drag the **frame or its interior** with the left mouse button to move the zoomed view. Left-dragging bands remains available outside the frame and on the zoomed preview; right-button, Shift and Ctrl selection also work inside the frame. **+**, **−** and **Fit** control the most recently zoomed preview (the right one initially). In a narrow window the selection description moves below the buttons. Maximum zoom is 128 times the fitted size. At high zoom, only the visible part of the image is rendered. Scrollbars and middle-button dragging are also available for panning.
 
 Multiple bands can be edited in sequence; the manual variant initially uses the automatic shifts. **Ctrl+Z** or **Undo** reverses the last manual movement or automatic alignment, up to 100 changes. Selection and zoom are not undone. Opening another image or reloading the current one clears undo history. Saving uses the selected variant without selection overlays.
 

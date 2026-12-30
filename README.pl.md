@@ -25,7 +25,17 @@ Interfejs uruchamia się obecnie po polsku. Wybierz **English** z listy **Englis
 
 ## Instalacja i uruchomienie od zera w Windows
 
-Program uruchamia się ze źródeł; nie zawiera gotowego pliku `.exe`. Do pierwszej instalacji potrzebne jest połączenie z internetem. Projekt sprawdzono na Windows z Pythonem 3.15.3.
+Gotowy plik [JPEG_Fixer.exe](JPEG_Fixer.exe) uruchamia aplikację bezpośrednio w systemie Windows — bez otwierania konsoli i bez osobnego uruchamiania Pythona. Obecna wersja została sprawdzona na Windows z Pythonem 3.15.3.
+
+Plik EXE możesz pobrać z wydania GitHub lub zbudować ponownie ze źródeł:
+
+```powershell
+.\build_exe.ps1
+```
+
+Skrypt instaluje PyInstaller i tworzy plik `JPEG_Fixer.exe` w katalogu projektu.
+
+### Uruchamianie ze źródeł
 
 1. **Zainstaluj Python 3.10 lub nowszy.** Pobierz instalator ze [strony Pythona dla Windows](https://www.python.org/downloads/windows/) i uruchom go. Zainstaluj również `pip`, launcher `py` oraz Tcl/Tk (`tkinter`), jeśli instalator pozwala wybrać te składniki. Po instalacji otwórz nowy PowerShell i sprawdź wersję:
 
@@ -100,11 +110,17 @@ Kliknij wykryty pas na dowolnym podglądzie lub wybierz go z listy. Przerywane l
 
 W dalszym opisie „wiersze” i „szerokość” oznaczają odpowiednie osie robocze: dla pasów pionowych na ekranie odpowiadają one kolumnom i wysokości zdjęcia. Przyciski **Góra/Dół** zmieniają końce zaznaczenia w tym układzie, więc mogą odpowiadać jego bokom.
 
-Wskazówki dotyczące myszy są dostępne po najechaniu na **?** obok zaznaczenia; można też przejść do tego przycisku klawiszem Tab.
+Przycisk **Nawigacja - skróty** otwiera okno z opisem skrótów klawiaturowych, zaznaczania i nawigacji myszą.
+
+**Ctrl+A** zaznacza całe zdjęcie. Kliknięcie lewym lub prawym przyciskiem poza zdjęciem odznacza wszystkie zakresy, jeśli jest oddalone od krawędzi o co najmniej 10 pikseli ekranu. Bliżej krawędzi zaznaczany jest wiersz (lub kolumna, zależnie od orientacji) najbliższego piksela zdjęcia.
 
 Domyślnie do ręcznej edycji wybierane są **wykryte pasy**. Przycisk **Pasy: wykryte / małe** przełącza między nimi a podziałem na fragmenty do 32 wierszy, bez zmieniania automatycznej korekty; wcześniejsze ręczne granice są zachowywane. Zmiana trybu nie zmienia bieżącego zaznaczenia. Przytrzymaj **Ctrl** i kliknij lewym przyciskiem kolejny fragment, aby go dodać lub odznaczyć. Można w ten sposób wybrać także rozłączne fragmenty. Ręczne przesuwanie i wyrównanie zaznaczenia obejmują tylko wybrane zakresy, z zachowaniem wcześniejszych różnic przesunięcia.
 
 Przytrzymaj **prawy przycisk myszy** na dowolnym podglądzie i przeciągnij od początku do końca wybranego obszaru, aby zaznaczyć wiersze na całej szerokości zdjęcia, również przez kilka pasów. Zaznaczenie na lewym podglądzie ma żółty wzór. Możesz przeciągać w obie strony. Następnie przesuń zaznaczenie lewym przyciskiem, suwakiem lub wpisując wartość. Przy obrocie EXIF wiersze mogą przebiegać pionowo na ekranie.
+
+**Podwójne kliknięcie prawym przyciskiem** dzieli większy pas w miejscu wskazanego wiersza lub kolumny. W menu przy kursorze wybierz, do której części dołączyć pasek 1 px: do góry/do dołu albo w lewo/w prawo, zależnie od orientacji widocznej na ekranie. Po wyborze zaznaczona jest cała wskazana część; niedostępny kierunek jest wyłączony, jeśli pozostawiłby pusty pas. **Anuluj** pozostawia podział bez zmian. Podział nie przesuwa pikseli i można go cofnąć przez **Ctrl+Z**. Ręczna granica pozostaje dostępna również po dalszym przesuwaniu i zmianie trybu pasów.
+
+Zaznacz dokładnie dwa pełne sąsiadujące pasy, np. klikając pierwszy lewym przyciskiem, a drugi z wciśniętym **Ctrl**. Kliknij środkowym przyciskiem wewnątrz zaznaczenia, aby połączyć je w jeden blok. Wygląd obrazu i wcześniejsze różnice przesunięć pozostają bez zmian, a kolejne przesunięcie działa na cały blok. Połączenie można cofnąć przez **Ctrl+Z** lub ponownie podzielić pas.
 
 Możesz też przytrzymać **Shift** i przeciągnąć lewym przyciskiem od początku do końca zakresu. **Shift + kliknięcie** zaznacza wiersze od ostatniego punktu zaznaczenia do klikniętego miejsca; kolejne kliknięcia z Shiftem zachowują ten punkt. Bez wcześniejszego zaznaczenia wybierany jest jeden wiersz.
 
@@ -122,7 +138,7 @@ Obie operacje szukają przesunięć w obu kierunkach, do około 40% długości p
 
 Przyciski **Góra +/−** i **Dół +/−** rozszerzają lub zmniejszają zaznaczenie o dokładnie jeden wiersz pikseli w układzie roboczym. Zaznaczenie może zaczynać się lub kończyć wewnątrz wykrytego pasa. Po przesunięciu zmienią się wyłącznie objęte nim wiersze; ich wcześniejsze wzajemne przesunięcia pozostaną zachowane. Kliknięcie bez przeciągania wybiera pojedynczy aktualny pas. Kierunki „góra” i „dół” mogą być widoczne jako boki zdjęcia. Niebieskie linie oznaczają granice utworzone ręcznie.
 
-Przyciski **+**, **−** i **Dopasuj** znajdują się po prawej stronie zaznaczania i zmieniają powiększenie obu podglądów; można też używać kółka myszy nad zdjęciem. Przy wąskim oknie opis wybranych wierszy przechodzi pod przyciski. Maksymalne powiększenie wynosi 32-krotność dopasowania, ale może być mniejsze dla dużych zdjęć ze względu na limit rozmiaru podglądu. Przy powiększeniu dostępne są paski przewijania oraz przesuwanie widoku środkowym przyciskiem myszy.
+Kółko myszy powiększa podgląd znajdujący się pod kursorem; drugi pozostaje dopasowany i pokazuje czerwoną ramkę widocznego fragmentu. Przeciągnij lewym przyciskiem **ramkę lub jej wnętrze**, aby przesunąć powiększony widok. Przesuwanie pasów lewym przyciskiem jest nadal dostępne poza ramką i na powiększonym podglądzie; zaznaczanie prawym przyciskiem i z użyciem Shift lub Ctrl działa również wewnątrz ramki. Przyciski **+**, **−** i **Dopasuj** zmieniają ostatnio powiększany podgląd (początkowo prawy). Przy wąskim oknie opis wybranych wierszy przechodzi pod przyciski. Maksymalne powiększenie wynosi 128-krotność dopasowania. Przy dużym powiększeniu renderowany jest tylko widoczny fragment zdjęcia. Dostępne są także paski przewijania oraz przesuwanie widoku przez przeciąganie środkowym przyciskiem myszy.
 
 Można kolejno poprawić wiele pasów; wariant ręczny początkowo korzysta z przesunięć automatycznych. **Ctrl+Z** lub przycisk **Cofnij** cofa ostatnie ręczne przesunięcie albo automatyczne wyrównanie, maksymalnie 100 zmian. Zaznaczenie i powiększenie nie są cofane. Otwarcie innego zdjęcia lub ponowne wczytanie bieżącego usuwa historię cofania. Zapis obejmuje wybrany wariant, bez zaznaczenia.
 

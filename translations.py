@@ -37,21 +37,57 @@ EN = {
     "Przesunięcie (px)": "Shift (px)",
     "Zastosuj": "Apply",
     "Zaznaczenie ±1 px": "Selection ±1 px",
+    "Nawigacja - skróty": "Navigation - shortcuts",
     "Góra +": "Top +",
     "Góra −": "Top −",
     "Dół +": "Bottom +",
     "Dół −": "Bottom −",
     "Pasy: wykryte": "Bands: detected",
     "Pasy: małe (32 px)": "Bands: small (32 px)",
+    "Podziel pas": "Split band",
+    "Anuluj": "Cancel",
+    "Nie można podzielić pasa: obraz lub zaznaczenie uległy zmianie.":
+        "Cannot split the band: the image or selection has changed.",
+    "Zaznacz dokładnie dwa sąsiadujące pasy, aby je połączyć.":
+        "Select exactly two adjacent bands to merge them.",
+    "Połączono pasy bez zmiany obrazu. Cofnij (Ctrl+Z), aby rozdzielić.":
+        "Bands merged without changing the image. Use Undo (Ctrl+Z) to separate them.",
+    "Do której części dołączyć zaznaczony pasek 1 px?": "Which part should include the selected 1-pixel strip?",
+    "Scal do góry": "Merge upward",
+    "Scal do dołu": "Merge downward",
+    "Scal w lewo": "Merge left",
+    "Scal w prawo": "Merge right",
+    "Tego pasa nie można już podzielić.": "This band cannot be split any further.",
+    "Podzielono pas. Cofnij (Ctrl+Z), aby usunąć podział.": "Band split. Use Undo (Ctrl+Z) to remove the split.",
     "Nie wybrano pasa.": "No band selected.",
     "Powiększenie": "Zoom",
     "Dopasuj": "Fit",
-    "Lewy przycisk: przesuń pas\nPrawy przycisk: zaznacz zakres\n"
-    "Shift + lewy: zaznacz zakres\nCtrl: dodaj lub odznacz zakres\n"
-    "Kółko: powiększ lub pomniejsz\nŚrodkowy przycisk: przesuń widok":
-        "Left button: move band\nRight button: select a range\n"
-        "Shift + left: select range\nCtrl: add or deselect a range\n"
-        "Wheel: zoom in or out\nMiddle button: pan",
+    "Lewy klik: wybierz pas; przeciągnij, aby przesunąć zaznaczenie.\n"
+    "Ctrl + lewy klik: dodaj lub odznacz cały pas.\n"
+    "Prawy klik / przeciąganie: zaznacz wiersz lub zakres.\n"
+    "Shift + lewy klik / przeciąganie: zaznacz zakres.\n"
+    "Ctrl + prawy lub Ctrl + Shift + lewy: przełącz zaznaczenie wierszy.\n"
+    "Podwójny prawy klik: podziel pas w zaznaczonym wierszu.\n"
+    "Środkowy klik: połącz dwa zaznaczone sąsiadujące pasy.\n"
+    "Środkowy przycisk i przeciąganie: przesuń powiększony widok.\n"
+    "Kółko myszy: powiększ lub pomniejsz podgląd pod kursorem.\n"
+    "Przeciągnij czerwoną ramkę lub jej wnętrze, aby nawigować.\n"
+    "Kliknięcie mniej niż 10 px od zdjęcia zaznacza najbliższy wiersz;\n"
+    "kliknięcie co najmniej 10 px poza zdjęciem usuwa zaznaczenie.\n"
+    "Ctrl + A: zaznacz całe zdjęcie.  Ctrl + Z: cofnij zmianę.":
+        "Left-click: select a band; drag to move the selection.\n"
+        "Ctrl + left-click: add or deselect a whole band.\n"
+        "Right-click / drag: select a row or range.\n"
+        "Shift + left-click / drag: select a range.\n"
+        "Ctrl + right or Ctrl + Shift + left: toggle selected rows.\n"
+        "Double right-click: split a band at the selected row.\n"
+        "Middle-click: merge two selected adjacent bands.\n"
+        "Middle-button drag: pan the zoomed view.\n"
+        "Mouse wheel: zoom the preview under the pointer.\n"
+        "Drag the red frame or its interior to navigate.\n"
+        "A click less than 10 px outside selects the nearest row;\n"
+        "a click at least 10 px outside clears the selection.\n"
+        "Ctrl + A: select the whole image.  Ctrl + Z: undo a change.",
     "Wiersze {first}–{last} ({count} px)": "Rows {first}–{last} ({count} px)",
     "Kolumny {first}–{last} ({count} px)": "Columns {first}–{last} ({count} px)",
     "; zaznaczono zakresów: {count}": "; selected ranges: {count}",

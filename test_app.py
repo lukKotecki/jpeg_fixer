@@ -5,6 +5,7 @@ import tempfile
 import threading
 import tkinter as tk
 import unittest
+from math import ceil, floor
 from pathlib import Path
 from tkinter import ttk
 from unittest.mock import patch
@@ -122,10 +123,22 @@ class BandInteractionTests(unittest.TestCase):
         app.update()
         return app
 
+    def double_right_click(self, app, canvas, x, y, choice=None):
+        with patch.object(tk.Menu, "tk_popup") as popup:
+            canvas.event_generate("<ButtonPress-3>", x=x, y=y, time=1000)
+            canvas.event_generate("<ButtonRelease-3>", x=x, y=y, time=1010)
+            canvas.event_generate("<ButtonPress-3>", x=x, y=y, time=1100)
+            canvas.event_generate("<ButtonRelease-3>", x=x, y=y, time=1110)
+            app.update_idletasks()
+        popup.assert_called_once_with(canvas.winfo_rootx() + x, canvas.winfo_rooty() + y)
+        if choice is not None:
+            app.split_menu.invoke(choice)
+        return app.split_menu
+
     def test_orientation_selector_confirms_reset_and_localizes(self):
         app = self.make_app()
         app.files = [Path("photo.jpg")]
-        app.undo_stack.append(([], [], []))
+        app.undo_stack.append(([], [], [], set(), set()))
         app.orientation_selector.current(2)
         with patch("app.messagebox.askyesno", return_value=False), patch.object(app, "load") as load:
             app.change_band_orientation()
@@ -311,7 +324,7 @@ class BandInteractionTests(unittest.TestCase):
     def test_controls_fit_minimum_window_and_status_wraps(self):
         app = self.make_app()
         app.geometry("800x550")
-        app.zoom_text.set("3200%")
+        app.zoom_text.set("12800%")
         app.status.set("Informacja o naprawie")
         app.update()
         for widget in (app.align_selection_button, app.align_all_button, app.zoom_label,
@@ -367,7 +380,7 @@ class BandInteractionTests(unittest.TestCase):
                     with self.subTest(language=language, geometry=geometry, small=small):
                         if app.small_segments != small:
                             app.segment_button.invoke()
-                        app.zoom_text.set("3200%")
+                        app.zoom_text.set("12800%")
                         app.update()
                         self.assertEqual(app.selection_info_below, below)
                         self.assertEqual(app.selection_controls.winfo_rooty(), app.zoom_controls.winfo_rooty())
@@ -410,18 +423,24 @@ class BandInteractionTests(unittest.TestCase):
         app.update()
         self.assertFalse(app.selection_info_below)
 
-    def test_help_tooltip_and_status_visibility(self):
+    def test_help_window_and_status_visibility(self):
         app = self.make_app()
         self.assertFalse(app.status_label.winfo_ismapped())
         app.help_button.event_generate("<Enter>")
         app.update()
+        self.assertIsNone(app.help_window)
+        app.help_button.invoke()
+        app.update()
         self.assertIsNotNone(app.help_window)
         self.assertTrue(app.help_window.winfo_ismapped())
-        tooltip = app.help_window.winfo_children()[0]
-        self.assertIn("Prawy przycisk: zaznacz", tooltip.cget("text"))
-        self.assertIn("Shift + lewy: zaznacz zakres", tooltip.cget("text"))
+        text = app.help_window.winfo_children()[0].cget("text")
+        for shortcut in ("Ctrl + A", "Ctrl + Z", "Ctrl + Shift", "Środkowy klik",
+                         "Podwójny prawy klik", "czerwoną ramkę"):
+            self.assertIn(shortcut, text)
         app.help_button.event_generate("<Leave>")
         app.update()
+        self.assertIsNotNone(app.help_window)
+        app.help_window.winfo_children()[1].invoke()
         self.assertIsNone(app.help_window)
         app.status.set("Ostrzeżenie o naprawie")
         app.update()
@@ -431,6 +450,25 @@ class BandInteractionTests(unittest.TestCase):
         app.update()
         self.assertFalse(app.status_label.winfo_ismapped())
         self.assertGreater(app.save_button.winfo_rootx(), app.undo_button.winfo_rootx())
+
+    def test_help_button_visible_in_minimum_window_in_both_languages(self):
+        app = self.make_app()
+        app.geometry("800x550")
+        for language, label in (("Polski", "Nawigacja - skróty"),
+                                ("English", "Navigation - shortcuts")):
+            with self.subTest(language=language):
+                app.language_choice.set(language)
+                app.change_language()
+                app.update()
+                self.assertEqual(app.help_button.cget("text"), label)
+                self.assertGreaterEqual(app.help_button.winfo_width(), app.help_button.winfo_reqwidth())
+                self.assertLessEqual(app.help_button.winfo_rootx() + app.help_button.winfo_width(),
+                                     app.winfo_rootx() + app.winfo_width())
+                app.help_button.invoke()
+                app.update()
+                self.assertTrue(app.help_window.winfo_ismapped())
+                self.assertEqual(app.help_window.title(), label)
+                app.hide_help()
 
     def test_folder_navigation_shows_position_and_loads_each_image(self):
         app = self.make_app()
@@ -1016,16 +1054,348 @@ class BandInteractionTests(unittest.TestCase):
         x1, y1, x2, y2 = rows_box(app.result, 15, 16, app.orientation)
         x = round(left + (x1 + x2) / 2 * sx - canvas.canvasx(0))
         y = round(top + (y1 + y2) / 2 * sy - canvas.canvasy(0))
-        canvas.event_generate("<ButtonPress-3>", x=x, y=y)
-        canvas.event_generate("<ButtonRelease-3>", x=x, y=y)
+        canvas.event_generate("<ButtonPress-3>", x=x, y=y, time=1000)
+        canvas.event_generate("<ButtonRelease-3>", x=x, y=y, time=1010)
         app.update()
         self.assertEqual((app.selection_start, app.selection_end), (15, 16))
-        canvas.event_generate("<ButtonPress-3>", x=x, y=y)
+        canvas.event_generate("<ButtonPress-3>", x=x, y=y, time=2000)
         outside = round(left - 30 - canvas.canvasx(0))
         canvas.event_generate("<B3-Motion>", x=outside, y=y, state=1024)
         canvas.event_generate("<ButtonRelease-3>", x=outside, y=y)
         app.update()
         self.assertEqual((app.selection_start, app.selection_end), (15, 96))
+
+    def test_double_right_click_splits_band_and_undoes_in_display_directions(self):
+        for orientation, choice in ((orientation, choice) for orientation in range(1, 9)
+                                    for choice in ("first", "second")):
+            with self.subTest(orientation=orientation, choice=choice):
+                app = self.make_app(orientation)
+                canvas = app.right
+                before = np.array(app.manual_image)
+                reversed_axis = orientation in (3, 4, 6, 7)
+                cut = 45 if (choice == "first") == reversed_axis else 46
+                selected = (45, 64) if cut == 45 else (32, 46)
+                left, top, sx, sy = app.geometry_by_canvas[canvas]
+                x1, y1, x2, y2 = rows_box(app.result, 45, 46, orientation)
+                x = int(left + (x1 + x2) / 2 * sx - canvas.canvasx(0))
+                y = int(top + (y1 + y2) / 2 * sy - canvas.canvasy(0))
+                self.double_right_click(app, canvas, x, y, 0 if choice == "first" else 1)
+                app.update()
+                self.assertEqual(app.manual_boundaries, [0, 32, cut, 64, 96])
+                self.assertEqual(app.manual_shifts, [0, 7, 7, -3])
+                self.assertEqual(app.selected_ranges(), [selected])
+                np.testing.assert_array_equal(np.array(app.manual_image), before)
+                app.undo()
+                self.wait_for(app, lambda: not app.undo_stack and not app.busy)
+                self.assertEqual(app.manual_boundaries, [0, 32, 64, 96])
+                self.assertEqual(app.manual_shifts, [0, 7, -3])
+                np.testing.assert_array_equal(np.array(app.manual_image), before)
+
+    def test_split_at_grid_line_survives_edit_and_undo(self):
+        app = self.make_app()
+        app.manual_grid = [40]
+        app.manual_boundaries = [0, 32, 40, 64, 96]
+        app.manual_shifts = [0, 7, 7, -3]
+        canvas = app.right
+        left, top, sx, sy = app.geometry_by_canvas[canvas]
+        x = round(left + 60 * sx - canvas.canvasx(0))
+        y = int(top + 39.5 * sy - canvas.canvasy(0))
+        self.double_right_click(app, canvas, x, y, 0)
+        self.assertEqual(app.manual_splits, {40})
+        self.assertEqual(app.selectable_boundaries(), [0, 32, 40, 64, 96])
+        self.assertEqual(app.selected_ranges(), [(32, 40)])
+        app.toggle_segments()
+        app.toggle_segments()
+        self.assertIn(40, app.selectable_boundaries())
+        app.offset.set("8")
+        app.apply_shift()
+        self.wait_for(app, lambda: not app.busy)
+        self.assertEqual(app.manual_splits, {40})
+        self.assertIn(40, app.manual_boundaries)
+        app.auto_whole_manual.set(True)
+        app.offset.set("9")
+
+        def fake_align(image, orientation, boundaries, shifts, ranges, required, *args, **kwargs):
+            return image, boundaries, shifts, 1, 0
+
+        with patch("app.align_ranges", side_effect=fake_align) as align:
+            app.apply_shift()
+            self.wait_for(app, lambda: not app.busy)
+        self.assertIn(40, align.call_args.args[2])
+        self.assertIn(40, align.call_args.args[5])
+        self.assertEqual(app.manual_splits, {40})
+        app.undo()
+        self.wait_for(app, lambda: len(app.undo_stack) == 2 and not app.busy)
+        app.undo()
+        self.wait_for(app, lambda: len(app.undo_stack) == 1 and not app.busy)
+        self.assertEqual(app.manual_splits, {40})
+        self.assertEqual(app.selectable_boundaries(), [0, 32, 40, 64, 96])
+        app.undo()
+        self.wait_for(app, lambda: not app.undo_stack and not app.busy)
+        self.assertEqual(app.manual_splits, set())
+        self.assertEqual(app.selectable_boundaries(), [0, 32, 64, 96])
+
+    def test_middle_click_merges_adjacent_selected_bands_without_moving_pixels(self):
+        for orientation in (1, 6):
+            with self.subTest(orientation=orientation):
+                app = self.make_app(orientation)
+                canvas = app.right
+                before = np.array(app.manual_image)
+                left, top, sx, sy = app.geometry_by_canvas[canvas]
+                for row, state in ((10, 0), (45, 0x4)):
+                    x1, y1, x2, y2 = rows_box(app.result, row, row + 1, orientation)
+                    x = int(left + (x1 + x2) / 2 * sx - canvas.canvasx(0))
+                    y = int(top + (y1 + y2) / 2 * sy - canvas.canvasy(0))
+                    canvas.event_generate("<ButtonPress-1>", x=x, y=y, state=state)
+                    canvas.event_generate("<ButtonRelease-1>", x=x, y=y, state=state)
+                self.assertEqual(app.selected_ranges(), [(0, 64)])
+                x1, y1, x2, y2 = rows_box(app.result, 10, 11, orientation)
+                x = int(left + (x1 + x2) / 2 * sx - canvas.canvasx(0))
+                y = int(top + (y1 + y2) / 2 * sy - canvas.canvasy(0))
+                canvas.event_generate("<ButtonPress-2>", x=x, y=y)
+                canvas.event_generate("<ButtonRelease-2>", x=x, y=y)
+                app.update()
+                self.assertEqual(app.manual_merges, {32})
+                self.assertEqual(app.selectable_boundaries(), [0, 64, 96])
+                self.assertEqual(app.manual_shifts, [0, 7, -3])
+                self.assertEqual(app.selected_ranges(), [(0, 64)])
+                np.testing.assert_array_equal(np.array(app.manual_image), before)
+                app.offset.set("9")
+                app.apply_shift()
+                self.wait_for(app, lambda: not app.busy)
+                self.assertEqual(app.manual_shifts, [2, 9, -3])
+                app.undo()
+                self.wait_for(app, lambda: len(app.undo_stack) == 1 and not app.busy)
+                app.undo()
+                self.wait_for(app, lambda: not app.undo_stack and not app.busy)
+                self.assertEqual(app.selectable_boundaries(), [0, 32, 64, 96])
+                self.assertEqual(app.manual_shifts, [0, 7, -3])
+                np.testing.assert_array_equal(np.array(app.manual_image), before)
+
+    def test_middle_click_does_not_merge_disjoint_bands(self):
+        app = self.make_app()
+        app.set_selection_ranges([(0, 32), (64, 96)], 10)
+        canvas = app.right
+        left, top, sx, sy = app.geometry_by_canvas[canvas]
+        x = int(left + 60 * sx - canvas.canvasx(0))
+        y = int(top + 10.5 * sy - canvas.canvasy(0))
+        canvas.event_generate("<ButtonPress-2>", x=x, y=y)
+        canvas.event_generate("<ButtonRelease-2>", x=x, y=y)
+        self.assertEqual(app.manual_merges, set())
+        self.assertEqual(app.undo_stack, [])
+        self.assertIn("dwa sąsiadujące pasy", app.status.get())
+
+    def test_middle_drag_pans_without_merging_selected_bands(self):
+        app = self.make_app()
+        app.change_zoom(16)
+        app.right.xview_moveto(0.5)
+        app.right.yview_moveto(0.5)
+        app.update()
+        app.set_selection_ranges([(0, 64)], 10)
+        canvas = app.right
+        before = canvas.xview()
+        x, y = canvas.winfo_width() // 2, canvas.winfo_height() // 2
+        canvas.event_generate("<ButtonPress-2>", x=x, y=y)
+        canvas.event_generate("<B2-Motion>", x=x - 40, y=y)
+        canvas.event_generate("<ButtonRelease-2>", x=x - 40, y=y)
+        self.assertNotEqual(canvas.xview(), before)
+        self.assertEqual(app.manual_merges, set())
+        self.assertEqual(app.undo_stack, [])
+
+    def test_split_restores_merged_boundary_and_undo(self):
+        app = self.make_app()
+        app.manual_merges.add(32)
+        app.refresh_bands()
+        canvas = app.right
+        left, top, sx, sy = app.geometry_by_canvas[canvas]
+        x = int(left + 60 * sx - canvas.canvasx(0))
+        y = int(top + 31.5 * sy - canvas.canvasy(0))
+        before = np.array(app.manual_image)
+        self.double_right_click(app, canvas, x, y, 0)
+        self.assertEqual(app.manual_merges, set())
+        self.assertEqual(app.manual_splits, {32})
+        self.assertEqual(app.manual_shifts, [0, 7, -3])
+        np.testing.assert_array_equal(np.array(app.manual_image), before)
+        app.undo()
+        self.wait_for(app, lambda: not app.undo_stack and not app.busy)
+        self.assertEqual(app.manual_merges, {32})
+        self.assertEqual(app.manual_splits, set())
+
+    def test_split_cancel_and_edge_options_do_not_change_image(self):
+        for row, enabled in ((32, (True, False)), (63, (False, True)), (45, (True, True))):
+            with self.subTest(row=row):
+                app = self.make_app()
+                before = np.array(app.manual_image)
+                canvas = app.right
+                left, top, sx, sy = app.geometry_by_canvas[canvas]
+                x = round(left + 60 * sx - canvas.canvasx(0))
+                y = int(top + (row + 0.5) * sy - canvas.canvasy(0))
+                menu = self.double_right_click(app, canvas, x, y)
+                self.assertEqual(tuple(menu.entrycget(i, "state") == "normal" for i in (0, 1)), enabled)
+                menu.invoke(3)
+                self.assertEqual(app.selected_ranges(), [(row, row + 1)])
+                self.assertEqual(app.manual_boundaries, [0, 32, 64, 96])
+                self.assertEqual(app.manual_splits, set())
+                self.assertEqual(app.undo_stack, [])
+                np.testing.assert_array_equal(np.array(app.manual_image), before)
+
+    def test_split_at_large_zoom_uses_scrolled_image_coordinates(self):
+        app = self.make_app()
+        for canvas in (app.right, app.left):
+            with self.subTest(canvas=canvas):
+                app.fit_zoom()
+                canvas.event_generate("<MouseWheel>", x=canvas.winfo_width() // 2,
+                                      y=canvas.winfo_height() // 2, delta=120)
+                app.change_zoom(128)
+                canvas.xview_moveto(0.4)
+                canvas.yview_moveto(0.4)
+                app.update()
+                left, top, sx, sy = app.geometry_by_canvas[canvas]
+                x, y = canvas.winfo_width() // 2, canvas.winfo_height() // 2
+                row = row_at_point(app.result, (canvas.canvasx(x) - left) / sx,
+                                   (canvas.canvasy(y) - top) / sy, app.orientation)
+                self.assertIsNotNone(row)
+                boundaries = app.selectable_boundaries(use_small_segments=False)
+                first = max(value for value in boundaries if value <= row)
+                last = min(value for value in boundaries if value > row)
+                self.assertLess(row + 1, last)
+                self.double_right_click(app, canvas, x, y, 0)
+                self.assertIn(row + 1, app.manual_splits)
+                self.assertEqual(app.selected_ranges(), [(first, row + 1)])
+                app.undo()
+                self.wait_for(app, lambda: not app.undo_stack and not app.busy)
+
+    def test_split_menu_localizes_directions_and_supports_cancel(self):
+        for orientation, language, expected in (
+            (1, "Polski", ("Scal do góry", "Scal do dołu", "Anuluj")),
+            (6, "English", ("Merge left", "Merge right", "Cancel")),
+        ):
+            with self.subTest(orientation=orientation, language=language):
+                app = self.make_app(orientation)
+                app.language_choice.set(language)
+                app.change_language()
+                canvas = app.right
+                left, top, sx, sy = app.geometry_by_canvas[canvas]
+                x1, y1, x2, y2 = rows_box(app.result, 45, 46, orientation)
+                x = int(left + (x1 + x2) / 2 * sx - canvas.canvasx(0))
+                y = int(top + (y1 + y2) / 2 * sy - canvas.canvasy(0))
+                menu = self.double_right_click(app, canvas, x, y)
+                self.assertEqual(tuple(menu.entrycget(i, "label") for i in (0, 1, 3)), expected)
+                menu.invoke(3)
+                self.assertEqual(app.manual_splits, set())
+
+    def test_split_menu_does_not_apply_to_a_changed_selection(self):
+        app = self.make_app(6)
+        canvas = app.right
+        left, top, sx, sy = app.geometry_by_canvas[canvas]
+        x1, y1, x2, y2 = rows_box(app.result, 45, 46, app.orientation)
+        x = int(left + (x1 + x2) / 2 * sx - canvas.canvasx(0))
+        y = int(top + (y1 + y2) / 2 * sy - canvas.canvasy(0))
+        menu = self.double_right_click(app, canvas, x, y)
+        app.set_selection_ranges([(50, 51)], 50)
+        menu.invoke(1)
+        self.assertEqual(app.manual_splits, set())
+        self.assertEqual(app.undo_stack, [])
+        self.assertIn("zaznaczenie uległy zmianie", app.status.get())
+
+    def test_single_pixel_band_cannot_be_split(self):
+        app = self.make_app()
+        app.manual_boundaries = [0, 32, 33, 64, 96]
+        app.manual_shifts = [0, 7, 7, -3]
+        app.manual_splits = {33}
+        canvas = app.right
+        left, top, sx, sy = app.geometry_by_canvas[canvas]
+        x = round(left + 60 * sx - canvas.canvasx(0))
+        y = int(top + 32.5 * sy - canvas.canvasy(0))
+        with patch("app.messagebox.showinfo") as info, patch.object(app, "choose_split_side") as dialog:
+            canvas.event_generate("<ButtonPress-3>", x=x, y=y, time=1000)
+            canvas.event_generate("<ButtonRelease-3>", x=x, y=y, time=1010)
+            canvas.event_generate("<ButtonPress-3>", x=x, y=y, time=1100)
+            canvas.event_generate("<ButtonRelease-3>", x=x, y=y, time=1110)
+        info.assert_called_once()
+        dialog.assert_not_called()
+        self.assertEqual(app.manual_splits, {33})
+        self.assertEqual(app.undo_stack, [])
+
+    def test_click_outside_image_selects_nearest_row_or_clears(self):
+        for orientation in (1, 6):
+            app = self.make_app(orientation)
+            for side in ("left", "right"):
+                canvas = getattr(app, side)
+                for button in (1, 3):
+                    with self.subTest(orientation=orientation, side=side, button=button):
+                        left, top, sx, sy = app.geometry_by_canvas[canvas]
+                        width, height = app.result.original.size
+                        x = round(left + width * sx / 2 - canvas.canvasx(0))
+                        edge = top + height * sy - canvas.canvasy(0)
+                        for distance in (1, 9):
+                            y = round(edge + distance)
+                            canvas.event_generate(f"<ButtonPress-{button}>", x=x, y=y)
+                            canvas.event_generate(f"<ButtonRelease-{button}>", x=x, y=y)
+                            app.update()
+                            row = row_at_point(app.result, width / 2, height - 1e-9, orientation)
+                            self.assertEqual(app.selected_ranges(), [(row, row + 1)])
+                        y = ceil(edge + 10)
+                        canvas.event_generate(f"<ButtonPress-{button}>", x=x, y=y)
+                        canvas.event_generate(f"<ButtonRelease-{button}>", x=x, y=y)
+                        app.update()
+                        self.assertEqual(app.selected_ranges(), [])
+                        self.assertFalse(app.left.find_withtag("selection"))
+                        self.assertFalse(app.right.find_withtag("selection"))
+                        self.assertEqual(str(app.align_selection_button["state"]), "disabled")
+
+    def test_ctrl_a_selects_image_but_does_not_override_text_fields(self):
+        app = self.make_app(6)
+        app.focus_force()
+        app.update()
+        app.event_generate("<Control-KeyPress-a>")
+        app.update()
+        self.assertEqual(app.selected_ranges(), [(0, app.result.pixels.shape[0])])
+        self.assertEqual(app.variant.get(), "manual")
+        self.assertTrue(app.left.find_withtag("selection"))
+        self.assertTrue(app.right.find_withtag("selection"))
+        app.set_selection_ranges([(10, 11)], 10)
+        app.sync_selection()
+        app.offset_input.focus_force()
+        app.update()
+        app.offset_input.event_generate("<Control-KeyPress-a>")
+        app.update()
+        self.assertEqual(app.selected_ranges(), [(10, 11)])
+        app.focus_force()
+        app.update()
+        app.set_busy(True)
+        app.event_generate("<Control-KeyPress-a>")
+        app.update()
+        self.assertEqual(app.selected_ranges(), [(10, 11)])
+
+    def test_outside_clicks_cover_edges_corners_and_zoom_levels(self):
+        for orientation in (1, 6):
+            app = self.make_app(orientation)
+            canvas = app.right
+            for zoom in (0.5, 2):
+                app.zoom = zoom
+                app.show_result()
+                app.update()
+                left, top, sx, sy = app.geometry_by_canvas[canvas]
+                width, height = app.result.original.size
+                x0, y0 = left - canvas.canvasx(0), top - canvas.canvasy(0)
+                x1, y1 = x0 + width * sx, y0 + height * sy
+                for x, y in (
+                    (floor(x0 - 1), ceil((y0 + y1) / 2)),
+                    (ceil(x1 + 1), ceil((y0 + y1) / 2)),
+                    (ceil((x0 + x1) / 2), floor(y0 - 1)),
+                    (ceil((x0 + x1) / 2), ceil(y1 + 1)),
+                    (floor(x0 - 1), floor(y0 - 1)),
+                    (ceil(x1 + 1), ceil(y1 + 1)),
+                ):
+                    with self.subTest(orientation=orientation, zoom=zoom, x=x, y=y):
+                        canvas.event_generate("<ButtonPress-3>", x=x, y=y)
+                        canvas.event_generate("<ButtonRelease-3>", x=x, y=y)
+                        app.update()
+                        image_x = max(0, min(width - 1e-9, (x - x0) / sx))
+                        image_y = max(0, min(height - 1e-9, (y - y0) / sy))
+                        row = row_at_point(app.result, image_x, image_y, orientation)
+                        self.assertEqual(app.selected_ranges(), [(row, row + 1)])
 
     def test_right_selection_uses_scrolled_zoom_coordinates(self):
         app = self.make_app()
@@ -1361,6 +1731,197 @@ class BandInteractionTests(unittest.TestCase):
         self.assertGreater(app.zoom, 8)
         self.assertEqual(app.zoom, 16)
         self.assertEqual(app.preview_by_canvas[app.right].size, (2048, 1536))
+
+    def test_large_zoom_renders_visible_region_and_tracks_navigation(self):
+        app = self.make_app()
+        canvas = app.right
+        app.change_zoom(128)
+        app.update()
+        self.assertEqual(app.zoom, 128)
+        self.assertEqual(app.zoom_text.get(), "12800%")
+        self.assertLessEqual(app.preview_by_canvas[canvas].width, canvas.winfo_width() + 512)
+        self.assertLessEqual(app.preview_by_canvas[canvas].height, canvas.winfo_height() + 512)
+        before = app.preview_origin_by_canvas[canvas]
+        canvas.xview_moveto(1)
+        canvas.yview_moveto(1)
+        app.update()
+        self.assertGreater(app.preview_origin_by_canvas[canvas][0], before[0])
+        self.assertGreater(app.preview_origin_by_canvas[canvas][1], before[1])
+        left, top, sx, sy = app.geometry_by_canvas[canvas]
+        x = round(left + 126 * sx - canvas.canvasx(0))
+        y = round(top + 94 * sy - canvas.canvasy(0))
+        canvas.event_generate("<ButtonPress-3>", x=x, y=y)
+        canvas.event_generate("<ButtonRelease-3>", x=x, y=y)
+        app.update()
+        self.assertEqual(app.selected_ranges(), [(94, 95)])
+        self.assertTrue(app.left.find_withtag("navigation"))
+        canvas.event_generate("<ButtonPress-1>", x=x, y=y)
+        self.assertIsNotNone(app.drag)
+        canvas.event_generate("<B1-Motion>", x=x + 128, y=y, state=256)
+        canvas.event_generate("<ButtonRelease-1>", x=x + 128, y=y)
+        self.wait_for(app, lambda: app.manual_boundaries == [0, 32, 64, 94, 95, 96])
+        self.assertEqual(app.manual_shifts[-2], -2)
+        app.fit_zoom()
+        self.assertEqual(app.preview_origin_by_canvas[canvas], (0, 0))
+
+    def test_large_photo_zoom_stays_bounded_at_both_sides_and_updates_pixels(self):
+        app = self.make_app()
+        width, height = 3000, 2000
+        pixels = np.zeros((height, width, 3), dtype=np.uint8)
+        pixels[:, :width // 2] = (230, 20, 10)
+        pixels[:, width // 2:] = (10, 30, 220)
+        image = Image.fromarray(pixels)
+        app.result = Result(image, image, image, [1000], [0], False, pixels, b"")
+        app.manual_image = image
+        app.manual_boundaries, app.manual_shifts = [0, 1000, 2000], [0, 0]
+        app.manual_grid = []
+        app.orientation = 1
+        app.set_selection_ranges([(0, 1000)], 0)
+        app.refresh_bands()
+        app.sync_selection()
+        app.show_result()
+        for zoomed, overview in ((app.right, app.left), (app.left, app.right)):
+            with self.subTest(zoomed=zoomed):
+                app.fit_zoom()
+                zoomed.event_generate("<MouseWheel>", x=zoomed.winfo_width() // 2,
+                                      y=zoomed.winfo_height() // 2, delta=120)
+                app.change_zoom(128)
+                app.update()
+                self.assertEqual(app.zoom, 128)
+                for position, expected in ((0, (230, 20, 10)), (1, (10, 30, 220))):
+                    zoomed.xview_moveto(position)
+                    zoomed.yview_moveto(position)
+                    app.update()
+                    preview = app.preview_by_canvas[zoomed]
+                    self.assertLessEqual(preview.width, zoomed.winfo_width() + 512)
+                    self.assertLessEqual(preview.height, zoomed.winfo_height() + 512)
+                    self.assertEqual(preview.getpixel((preview.width // 2, preview.height // 2)), expected)
+                    self.assertTrue(overview.find_withtag("navigation"))
+                before = app.preview_origin_by_canvas[zoomed]
+                x1, y1, x2, y2 = overview.coords("navigation")
+                x = round((x1 + x2) / 2 - overview.canvasx(0))
+                y = round((y1 + y2) / 2 - overview.canvasy(0))
+                overview.event_generate("<ButtonPress-1>", x=x, y=y)
+                self.assertIsNotNone(app.navigation_drag)
+                overview.event_generate("<B1-Motion>", x=x - 20, y=y - 20, state=256)
+                overview.event_generate("<ButtonRelease-1>", x=x - 20, y=y - 20)
+                app.update()
+                self.assertLess(app.preview_origin_by_canvas[zoomed][0], before[0])
+                self.assertLess(app.preview_origin_by_canvas[zoomed][1], before[1])
+                app.change_zoom(2)
+                self.assertEqual(app.zoom, 128)
+
+    def test_zoom_navigation_tracks_scroll_and_drag_on_both_sides(self):
+        app = self.make_app()
+        for zoomed, overview in ((app.right, app.left), (app.left, app.right)):
+            with self.subTest(zoomed=zoomed):
+                zoomed.event_generate("<MouseWheel>", x=zoomed.winfo_width() // 2,
+                                      y=zoomed.winfo_height() // 2, delta=120)
+                app.change_zoom(8)
+                app.update()
+                self.assertIs(app.zoom_canvas, zoomed)
+                self.assertEqual(app.preview_by_canvas[overview].size, app.result.original.size)
+                self.assertGreater(app.preview_by_canvas[zoomed].width, overview.winfo_width())
+                self.assertFalse(zoomed.find_withtag("navigation"))
+                self.assertEqual(len(overview.find_withtag("navigation")), 1)
+
+                zoomed.xview_moveto(0.1)
+                zoomed.yview_moveto(0.1)
+                app.update()
+                left, top, sx, sy = app.geometry_by_canvas[zoomed]
+                ox, oy, osx, osy = app.geometry_by_canvas[overview]
+                x1, y1, x2, y2 = overview.coords("navigation")
+                self.assertAlmostEqual(x1, ox + max(0, (zoomed.canvasx(0) - left) / sx) * osx,
+                                       delta=1)
+                self.assertAlmostEqual(y1, oy + max(0, (zoomed.canvasy(0) - top) / sy) * osy,
+                                       delta=1)
+                self.assertAlmostEqual(x2, ox + min(app.result.original.width,
+                                       (zoomed.canvasx(zoomed.winfo_width()) - left) / sx) * osx,
+                                       delta=1)
+                self.assertAlmostEqual(y2, oy + min(app.result.original.height,
+                                       (zoomed.canvasy(zoomed.winfo_height()) - top) / sy) * osy,
+                                       delta=1)
+                before_x, before_y = zoomed.canvasx(0), zoomed.canvasy(0)
+                x, y = round((x1 + x2) / 2), round(y1)
+                overview.event_generate("<ButtonPress-1>", x=x, y=y)
+                self.assertIsNotNone(app.navigation_drag)
+                overview.event_generate("<B1-Motion>", x=x + 15, y=y + 12, state=256)
+                overview.event_generate("<ButtonRelease-1>", x=x + 15, y=y + 12)
+                app.update()
+                self.assertIsNone(app.navigation_drag)
+                self.assertGreater(zoomed.canvasx(0), before_x)
+                self.assertGreater(zoomed.canvasy(0), before_y)
+                self.assertNotEqual(overview.coords("navigation"), [x1, y1, x2, y2])
+                app.fit_zoom()
+                app.update()
+                self.assertFalse(overview.find_withtag("navigation"))
+
+    def test_wheel_switches_zoomed_preview_and_preserves_editing(self):
+        app = self.make_app(orientation=6)
+        app.change_zoom(8)
+        app.update()
+        self.assertTrue(app.left.find_withtag("navigation"))
+        app.left.event_generate("<MouseWheel>", x=app.left.winfo_width() // 2,
+                                y=app.left.winfo_height() // 2, delta=120)
+        app.update()
+        self.assertIs(app.zoom_canvas, app.left)
+        self.assertFalse(app.left.find_withtag("navigation"))
+        self.assertTrue(app.right.find_withtag("navigation"))
+        self.assertEqual(app.preview_by_canvas[app.right].size, app.result.original.size)
+        app.right.xview_moveto(1)
+        app.update()
+        self.assertEqual(app.right.xview(), (0.0, 1.0))
+
+    def test_drag_inside_navigation_frame_moves_zoom_without_editing(self):
+        app = self.make_app()
+        for zoomed, overview in ((app.right, app.left), (app.left, app.right)):
+            with self.subTest(zoomed=zoomed):
+                app.fit_zoom()
+                zoomed.event_generate("<MouseWheel>", x=zoomed.winfo_width() // 2,
+                                      y=zoomed.winfo_height() // 2, delta=120)
+                app.change_zoom(8)
+                zoomed.xview_moveto(0.1)
+                zoomed.yview_moveto(0.1)
+                app.update()
+                x1, y1, x2, y2 = overview.coords("navigation")
+                x = round((x1 + x2) / 2 - overview.canvasx(0))
+                y = round((y1 + y2) / 2 - overview.canvasy(0))
+                before_view = (zoomed.canvasx(0), zoomed.canvasy(0))
+                before_selection = app.selected_ranges()
+                before_shifts = app.manual_shifts.copy()
+                overview.event_generate("<ButtonPress-1>", x=x, y=y)
+                self.assertIsNotNone(app.navigation_drag)
+                self.assertIsNone(app.drag)
+                overview.event_generate("<B1-Motion>", x=x + 15, y=y + 12, state=256)
+                overview.event_generate("<ButtonRelease-1>", x=x + 15, y=y + 12)
+                app.update()
+                self.assertIsNone(app.navigation_drag)
+                self.assertGreater(zoomed.canvasx(0), before_view[0])
+                self.assertGreater(zoomed.canvasy(0), before_view[1])
+                self.assertEqual(app.selected_ranges(), before_selection)
+                self.assertEqual(app.manual_shifts, before_shifts)
+
+    def test_selection_gestures_still_work_inside_navigation_frame(self):
+        app = self.make_app()
+        app.change_zoom(10)
+        app.right.xview_moveto(0.1)
+        app.right.yview_moveto(0.1)
+        app.update()
+        x1, y1, x2, y2 = app.left.coords("navigation")
+        x = round((x1 + x2) / 2 - app.left.canvasx(0))
+        y = round((y1 + y2) / 2 - app.left.canvasy(0))
+
+        app.left.event_generate("<ButtonPress-1>", x=x, y=y, state=1)
+        self.assertIsNone(app.navigation_drag)
+        self.assertIsNotNone(app.selection_drag)
+        app.left.event_generate("<ButtonRelease-1>", x=x, y=y, state=1)
+        app.left.event_generate("<ButtonPress-3>", x=x, y=y)
+        self.assertIsNone(app.navigation_drag)
+        self.assertIsNotNone(app.selection_drag)
+        app.left.event_generate("<ButtonRelease-3>", x=x, y=y)
+        app.left.event_generate("<ButtonPress-1>", x=x, y=y, state=4)
+        self.assertIsNone(app.navigation_drag)
+        app.left.event_generate("<ButtonRelease-1>", x=x, y=y, state=4)
 
     def test_reference_can_be_selected_after_opening_an_unreadable_image(self):
         try:

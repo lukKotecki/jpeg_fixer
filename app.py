@@ -117,13 +117,14 @@ def detected_boundaries(boundaries: list[int], shifts: list[int],
 
 def align_whole_image(image: Image.Image, orientation: int, boundaries: list[int],
                       shifts: list[int], detected: list[int], grid: list[int],
-                      references: tuple[tuple[int, int, int], ...]
+                      references: tuple[tuple[int, int, int], ...],
+                      merged: tuple[int, ...] = ()
                       ) -> tuple[Image.Image, list[int], list[int], int, int]:
     points = detected_boundaries(boundaries, shifts, detected, grid)
     point_shifts = [shifts[bisect_right(boundaries, start) - 1] for start in points[:-1]]
     output_image, output_boundaries, output_shifts, changed, skipped = align_ranges(
         image, orientation, points, point_shifts, [(0, points[-1])], points[1:-1],
-        "context", 0, whole_image=True, manual_references=references)
+        "context", 0, whole_image=True, manual_references=references, merged_boundaries=merged)
     expanded = sorted(set(output_boundaries) | set(grid))
     expanded_shifts = [output_shifts[bisect_right(output_boundaries, start) - 1]
                        for start in expanded[:-1]]
@@ -156,24 +157,33 @@ class App(tk.Tk):
         self.manual_shifts: list[int] = []
         self.manual_boundaries: list[int] = []
         self.manual_grid: list[int] = []
+        self.manual_splits: set[int] = set()
+        self.manual_merges: set[int] = set()
         self.manual_references: list[tuple[int, int, int]] = []
         self.small_segments = False
-        self.undo_stack: list[tuple[list[int], list[int], list[tuple[int, int, int]]]] = []
+        self.undo_stack: list[tuple[list[int], list[int], list[tuple[int, int, int]], set[int], set[int]]] = []
         self.selection_start = -1
         self.selection_end = -1
         self.extra_ranges: list[tuple[int, int]] = []
         self.anchor_row = -1
-        self.images = []
         self.messages: queue.Queue = queue.Queue()
         self.busy = False
         self.zoom = 1.0
+        self.zoom_canvas = None
+        self.navigation_drag = None
+        self.pan_drag = None
         self.orientation = 1
         self.geometry_by_canvas = {}
         self.preview_by_canvas = {}
+        self.preview_origin_by_canvas = {}
+        self.preview_source_by_canvas = {}
+        self.preview_scroll_jobs = {}
         self.preview_cache = {}
         self.drag = None
         self.drag_photo = None
         self.selection_drag = None
+        self.split_menu: tk.Menu | None = None
+        self.pending_split_popup = None
         self.batch_source = tk.StringVar(value="")
         self.batch_destination = tk.StringVar(value="")
         self.batch_auto_align = tk.BooleanVar(value=False)
@@ -282,6 +292,7 @@ class App(tk.Tk):
                   padding=(10, 6)).grid(row=0, column=1, sticky="ew", padx=(3, 0))
         self.left = self.make_canvas(previews, 0)
         self.right = self.make_canvas(previews, 1)
+        self.zoom_canvas = self.right
         previews.bind("<Configure>", self.schedule_preview)
 
         editor = ttk.Frame(self, padding=(18, 8, 18, 5))
@@ -298,6 +309,9 @@ class App(tk.Tk):
         self.offset_input.pack(side="left", padx=5)
         self.apply_button = ttk.Button(manual, text="Zastosuj", command=self.apply_shift)
         self.apply_button.pack(side="left", padx=5)
+        self.help_window = None
+        self.help_button = ttk.Button(manual, text="Nawigacja - skróty", command=self.toggle_help)
+        self.help_button.pack(side="right", padx=(8, 0))
         self.shift_slider = ttk.Scale(manual, from_=-1, to=1, command=self.slider_changed)
         self.shift_slider.pack(side="left", fill="x", expand=True, padx=(8, 0))
 
@@ -308,14 +322,6 @@ class App(tk.Tk):
         selection.grid(row=0, column=0, sticky="w")
         self.selection_controls = selection
         ttk.Label(selection, text="Zaznaczenie ±1 px", style="Strong.TLabel").pack(side="left", padx=(0, 5))
-        self.help_window = None
-        self.help_button = ttk.Button(selection, text="?", width=2, command=self.toggle_help)
-        self.help_button.pack(side="left", padx=(0, 5))
-        self.help_button.bind("<Enter>", self.show_help)
-        self.help_button.bind("<Leave>", self.hide_help)
-        self.help_button.bind("<FocusIn>", self.show_help)
-        self.help_button.bind("<FocusOut>", self.hide_help)
-        self.help_button.bind("<Escape>", self.hide_help)
         self.top_add = ttk.Button(selection, text="Góra +", width=0, style="Compact.TButton",
                                   command=lambda: self.resize_selection("top", 1))
         self.top_remove = ttk.Button(selection, text="Góra −", width=0, style="Compact.TButton",
@@ -365,6 +371,8 @@ class App(tk.Tk):
         self.bind("<Configure>", self.resize_status)
         self.bind("<Control-z>", self.undo)
         self.bind("<Control-Z>", self.undo)
+        self.bind("<Control-a>", self.select_all)
+        self.bind("<Control-A>", self.select_all)
         self.set_busy(False)
         self.change_language()
 
@@ -456,7 +464,8 @@ class App(tk.Tk):
         if selected == self.band_orientation:
             return
         automatic_shifts = [0, *self.result.shifts] if self.result is not None else []
-        has_manual_changes = (bool(self.undo_stack or self.manual_references) or any(
+        has_manual_changes = (bool(self.undo_stack or self.manual_references or self.manual_splits
+                                   or self.manual_merges) or any(
             shift != automatic_shifts[bisect_right(self.result.boundaries, start)]
             for start, shift in zip(self.manual_boundaries, self.manual_shifts)
         )) if self.result is not None else bool(self.undo_stack)
@@ -479,24 +488,31 @@ class App(tk.Tk):
 
     def show_help(self, _event=None):
         if self.help_window is not None:
+            self.help_window.lift()
             return
         window = tk.Toplevel(self)
         self.help_window = window
         window.transient(self)
-        window.overrideredirect(True)
-        ttk.Label(window, text=self.tr("Lewy przycisk: przesuń pas\n"
-                  "Prawy przycisk: zaznacz zakres\n"
-                  "Shift + lewy: zaznacz zakres\n"
-                  "Ctrl: dodaj lub odznacz zakres\n"
-                  "Kółko: powiększ lub pomniejsz\n"
-                  "Środkowy przycisk: przesuń widok"),
-                  style="Help.TLabel", padding=(12, 10), justify="left").pack()
-        window.update_idletasks()
-        x = min(self.help_button.winfo_rootx(), self.winfo_screenwidth() - window.winfo_reqwidth())
-        y = self.help_button.winfo_rooty() - window.winfo_reqheight() - 6
-        if y < 0:
-            y = self.help_button.winfo_rooty() + self.help_button.winfo_height() + 6
-        window.geometry(f"+{max(0, x)}+{y}")
+        window.title(self.tr("Nawigacja - skróty"))
+        window.resizable(False, False)
+        window.protocol("WM_DELETE_WINDOW", self.hide_help)
+        window.bind("<Escape>", self.hide_help)
+        ttk.Label(window, text=self.tr(
+            "Lewy klik: wybierz pas; przeciągnij, aby przesunąć zaznaczenie.\n"
+            "Ctrl + lewy klik: dodaj lub odznacz cały pas.\n"
+            "Prawy klik / przeciąganie: zaznacz wiersz lub zakres.\n"
+            "Shift + lewy klik / przeciąganie: zaznacz zakres.\n"
+            "Ctrl + prawy lub Ctrl + Shift + lewy: przełącz zaznaczenie wierszy.\n"
+            "Podwójny prawy klik: podziel pas w zaznaczonym wierszu.\n"
+            "Środkowy klik: połącz dwa zaznaczone sąsiadujące pasy.\n"
+            "Środkowy przycisk i przeciąganie: przesuń powiększony widok.\n"
+            "Kółko myszy: powiększ lub pomniejsz podgląd pod kursorem.\n"
+            "Przeciągnij czerwoną ramkę lub jej wnętrze, aby nawigować.\n"
+            "Kliknięcie mniej niż 10 px od zdjęcia zaznacza najbliższy wiersz;\n"
+            "kliknięcie co najmniej 10 px poza zdjęciem usuwa zaznaczenie.\n"
+            "Ctrl + A: zaznacz całe zdjęcie.  Ctrl + Z: cofnij zmianę."),
+            style="Help.TLabel", padding=(12, 10), justify="left").pack()
+        ttk.Button(window, text=self.tr("Zamknij"), command=self.hide_help).pack(pady=(0, 10))
 
     def hide_help(self, _event=None):
         if self.help_window is not None:
@@ -630,15 +646,17 @@ class App(tk.Tk):
 
     def required_boundaries(self):
         assert self.result is not None
-        return sorted(set(self.result.boundaries) | set(self.manual_grid))
+        return sorted(set(self.result.boundaries) | set(self.manual_grid) | self.manual_splits | self.manual_merges)
 
     def selectable_boundaries(self, use_small_segments=None):
         if use_small_segments is None:
             use_small_segments = self.small_segments
         if use_small_segments or self.result is None:
-            return self.manual_boundaries
-        return detected_boundaries(self.manual_boundaries, self.manual_shifts,
-                                   self.result.boundaries, self.manual_grid)
+            boundaries = self.manual_boundaries
+        else:
+            boundaries = detected_boundaries(self.manual_boundaries, self.manual_shifts,
+                                             [*self.result.boundaries, *self.manual_splits], self.manual_grid)
+        return [row for row in boundaries if row not in self.manual_merges]
 
     def active_index(self):
         return bisect_right(self.manual_boundaries, self.anchor_row) - 1
@@ -707,7 +725,9 @@ class App(tk.Tk):
         canvas = tk.Canvas(frame, background="#1a293b", highlightthickness=0)
         horizontal = ttk.Scrollbar(frame, orient="horizontal", command=canvas.xview)
         vertical = ttk.Scrollbar(frame, orient="vertical", command=canvas.yview)
-        canvas.configure(xscrollcommand=horizontal.set, yscrollcommand=vertical.set)
+        canvas.configure(
+            xscrollcommand=lambda first, last: self.preview_scrolled(canvas, horizontal, first, last),
+            yscrollcommand=lambda first, last: self.preview_scrolled(canvas, vertical, first, last))
         canvas.grid(row=0, column=0, sticky="nsew")
         vertical.grid(row=0, column=1, sticky="ns")
         horizontal.grid(row=1, column=0, sticky="ew")
@@ -715,13 +735,15 @@ class App(tk.Tk):
         canvas.bind("<B1-Motion>", self.move_drag)
         canvas.bind("<ButtonRelease-1>", self.finish_drag)
         canvas.bind("<ButtonPress-3>", self.start_selection)
+        canvas.bind("<Double-ButtonPress-3>", self.split_band)
         canvas.bind("<B3-Motion>", self.move_selection)
         canvas.bind("<ButtonRelease-3>", self.finish_selection)
         canvas.bind("<MouseWheel>", self.wheel_zoom)
         canvas.bind("<Button-4>", lambda event: self.change_zoom(1.25, event))
         canvas.bind("<Button-5>", lambda event: self.change_zoom(1 / 1.25, event))
-        canvas.bind("<ButtonPress-2>", lambda event: canvas.scan_mark(event.x, event.y))
-        canvas.bind("<B2-Motion>", lambda event: canvas.scan_dragto(event.x, event.y, gain=1))
+        canvas.bind("<ButtonPress-2>", self.start_pan)
+        canvas.bind("<B2-Motion>", self.move_pan)
+        canvas.bind("<ButtonRelease-2>", self.finish_pan)
         return canvas
 
     def open_file(self):
@@ -901,6 +923,9 @@ class App(tk.Tk):
         self.destroy()
 
     def destroy(self):
+        for job in self.preview_scroll_jobs.values():
+            self.after_cancel(job)
+        self.preview_scroll_jobs.clear()
         if self.bottom_layout_job is not None:
             self.after_cancel(self.bottom_layout_job)
             self.bottom_layout_job = None
@@ -1076,6 +1101,8 @@ class App(tk.Tk):
         self.manual_shifts = []
         self.manual_boundaries = []
         self.manual_grid = []
+        self.manual_splits.clear()
+        self.manual_merges.clear()
         self.manual_references = []
         self.undo_stack.clear()
         self.selection_start = self.selection_end = -1
@@ -1085,14 +1112,18 @@ class App(tk.Tk):
         self.band.set("")
         self.offset.set("0")
         self.variant.set("aligned")
-        self.images = []
         self.geometry_by_canvas.clear()
         self.preview_by_canvas.clear()
+        self.preview_origin_by_canvas.clear()
+        self.preview_source_by_canvas.clear()
         self.preview_cache.clear()
         self.drag = None
         self.drag_photo = None
         self.selection_drag = None
+        self.navigation_drag = None
+        self.pan_drag = None
         self.zoom = 1.0
+        self.zoom_canvas = self.right
         self.zoom_text.set("100%")
         self.left.delete("all")
         self.right.delete("all")
@@ -1135,6 +1166,8 @@ class App(tk.Tk):
         self.orientation = image_orientation(result)
         self.manual_image = result.aligned
         height = result.pixels.shape[0]
+        self.manual_splits.clear()
+        self.manual_merges.clear()
         self.manual_grid = list(range(32, height, 32))
         self.manual_boundaries = [0, *self.required_boundaries(), height]
         automatic_shifts = [0, *result.shifts]
@@ -1299,7 +1332,9 @@ class App(tk.Tk):
         axis, direction = drag_direction(self.orientation)
         orientation = self.orientation
         references = update_manual_references(self.manual_references, ranges, boundaries, shifts)
-        detected, grid = self.result.boundaries.copy(), self.manual_grid.copy()
+        detected = sorted(set(self.result.boundaries) | self.manual_splits | self.manual_merges)
+        grid = self.manual_grid.copy()
+        merged = tuple(self.manual_merges)
         auto_align = self.auto_whole_manual.get()
         messages = self.messages
         self.set_busy(True)
@@ -1310,7 +1345,7 @@ class App(tk.Tk):
                 shifted = shift_images(image, boxes, axis, delta * direction)
                 if auto_align:
                     output = align_whole_image(shifted, orientation, boundaries, shifts,
-                                               detected, grid, tuple(references))
+                                               detected, grid, tuple(references), merged)
                 else:
                     output = shifted, boundaries, shifts, 0, 0
                 messages.put((output, None))
@@ -1357,14 +1392,16 @@ class App(tk.Tk):
             messagebox.showerror(self.tr("Brak zaznaczenia"), self.tr("Zaznacz zakres do wyrównania."))
             return
         image, orientation = self.manual_image, self.orientation
-        boundaries = self.selectable_boundaries(use_small_segments=False if whole_image else None)
+        boundaries = (self.manual_boundaries.copy() if self.manual_merges else
+                      self.selectable_boundaries(use_small_segments=False if whole_image else None))
         shifts = [self.manual_shifts[bisect_right(self.manual_boundaries, start) - 1]
                   for start in boundaries[:-1]]
         ranges = [(0, self.result.pixels.shape[0])] if whole_image else self.selected_ranges()
         required = (self.required_boundaries() if self.small_segments and not whole_image
                     else boundaries[1:-1])
         grid = self.manual_grid.copy()
-        detected = self.result.boundaries.copy()
+        detected = sorted(set(self.result.boundaries) | self.manual_splits | self.manual_merges)
+        merged = tuple(self.manual_merges)
         all_boundaries, all_shifts = self.manual_boundaries.copy(), self.manual_shifts.copy()
         manual_references = tuple(self.manual_references)
         self.variant.set("manual")
@@ -1376,7 +1413,7 @@ class App(tk.Tk):
         def worker():
             if whole_image:
                 return align_whole_image(image, orientation, all_boundaries, all_shifts,
-                                         detected, grid, manual_references)
+                                         detected, grid, manual_references, merged)
             output_image, output_boundaries, output_shifts, changed, skipped = align_ranges(
                 image, orientation, boundaries, shifts, ranges, required, "context", 0,
                 manual_references=manual_references)
@@ -1435,7 +1472,8 @@ class App(tk.Tk):
 
     def remember_edit(self):
         self.undo_stack.append((self.manual_boundaries.copy(), self.manual_shifts.copy(),
-                                self.manual_references.copy()))
+                                self.manual_references.copy(), self.manual_splits.copy(),
+                                self.manual_merges.copy()))
         if len(self.undo_stack) > 100:
             self.undo_stack.pop(0)
 
@@ -1445,7 +1483,7 @@ class App(tk.Tk):
         if self.result is None or self.manual_image is None or not self.undo_stack:
             self.set_status("Brak zmian do cofnięcia.")
             return "break"
-        old_boundaries, old_shifts, _ = self.undo_stack[-1]
+        old_boundaries, old_shifts, _, _, _ = self.undo_stack[-1]
         points = sorted(set(self.manual_boundaries) | set(old_boundaries))
         differences = []
         for start, end in zip(points, points[1:]):
@@ -1485,7 +1523,8 @@ class App(tk.Tk):
             self.set_status("Nie udało się cofnąć zmiany.")
             messagebox.showerror(self.tr("Błąd cofania"), translate_detail(self.language, str(error)))
             return
-        self.manual_boundaries, self.manual_shifts, self.manual_references = self.undo_stack.pop()
+        (self.manual_boundaries, self.manual_shifts, self.manual_references,
+         self.manual_splits, self.manual_merges) = self.undo_stack.pop()
         self.manual_image = image
         self.refresh_bands()
         self.set_busy(False)
@@ -1525,14 +1564,6 @@ class App(tk.Tk):
             return
         if self.drag is not None:
             return
-        width, height = self.result.original.size
-        limit = 32.0
-        for canvas in (self.left, self.right):
-            fit = min(max(1, canvas.winfo_width()) / width,
-                      max(1, canvas.winfo_height()) / height, 1.0)
-            limit = min(limit, 12288 / (max(width, height) * fit),
-                        (32_000_000 / (width * height)) ** 0.5 / fit)
-        self.zoom = min(self.zoom, max(0.25, limit))
         anchors = {}
         for canvas in (self.left, self.right):
             if canvas not in self.geometry_by_canvas:
@@ -1542,36 +1573,31 @@ class App(tk.Tk):
             left, top, sx, sy = self.geometry_by_canvas[canvas]
             anchors[canvas] = ((canvas.canvasx(x) - left) / sx,
                                (canvas.canvasy(y) - top) / sy, x, y)
-        self.images = []
         selected = self.selected_image()
         if selected is None:
             return
         for canvas, image in ((self.left, self.result.original), (self.right, selected)):
             viewport_width, viewport_height = max(1, canvas.winfo_width()), max(1, canvas.winfo_height())
             fit = min(viewport_width / image.width, viewport_height / image.height, 1.0)
-            scale = fit * self.zoom
+            scale = fit * (self.zoom if canvas is self.zoom_canvas else 1.0)
             size = (max(1, round(image.width * scale)), max(1, round(image.height * scale)))
-            cached = self.preview_cache.get(canvas)
-            if cached is not None and cached[0] is image and cached[1] == size:
-                preview, photo = cached[2], cached[3]
-            else:
-                preview = image.resize(size, Image.Resampling.LANCZOS)
-                photo = ImageTk.PhotoImage(preview, master=canvas)
-                self.preview_cache[canvas] = (image, size, preview, photo)
-            self.images.append(photo)
-            self.preview_by_canvas[canvas] = preview
-            left = max(0, (viewport_width - preview.width) / 2)
-            top = max(0, (viewport_height - preview.height) / 2)
-            sx, sy = preview.width / image.width, preview.height / image.height
+            left = max(0, (viewport_width - size[0]) / 2)
+            top = max(0, (viewport_height - size[1]) / 2)
+            sx, sy = size[0] / image.width, size[1] / image.height
             self.geometry_by_canvas[canvas] = (left, top, sx, sy)
-            region_width = max(viewport_width, preview.width)
-            region_height = max(viewport_height, preview.height)
+            region_width = max(viewport_width, size[0])
+            region_height = max(viewport_height, size[1])
+            tiled = max(size) > 12288 or size[0] * size[1] > 32_000_000
+            self.preview_source_by_canvas[canvas] = (image, size, tiled)
             canvas.delete("all")
             canvas.configure(scrollregion=(0, 0, region_width, region_height))
-            canvas.create_image(left, top, image=photo, anchor="nw")
+            canvas.create_image(left, top, anchor="nw", tags="preview_image")
             if canvas is self.left:
                 for index, row in enumerate(self.manual_boundaries[1:-1], 1):
+                    if row in self.manual_merges:
+                        continue
                     if (row in self.manual_grid and row not in self.result.boundaries
+                            and row not in self.manual_splits
                             and self.manual_shifts[index - 1] == self.manual_shifts[index]):
                         continue
                     x1, y1, x2, y2 = rows_box(self.result, row, row + 1, self.orientation)
@@ -1592,7 +1618,145 @@ class App(tk.Tk):
                 x, y, viewport_x, viewport_y = anchors[canvas]
                 canvas.xview_moveto((left + x * sx - viewport_x) / region_width)
                 canvas.yview_moveto((top + y * sy - viewport_y) / region_height)
+            self.render_preview(canvas)
         self.zoom_text.set(f"{self.zoom:.0%}")
+        self.draw_navigation()
+
+    def render_preview(self, canvas):
+        if canvas not in self.preview_source_by_canvas or not canvas.find_withtag("preview_image"):
+            return
+        image, size, tiled = self.preview_source_by_canvas[canvas]
+        left, top, sx, sy = self.geometry_by_canvas[canvas]
+        if tiled:
+            x1 = max(0, int(canvas.canvasx(0) - left) - 128)
+            y1 = max(0, int(canvas.canvasy(0) - top) - 128)
+            x2 = min(size[0], ceil(canvas.canvasx(canvas.winfo_width()) - left) + 128)
+            y2 = min(size[1], ceil(canvas.canvasy(canvas.winfo_height()) - top) + 128)
+        else:
+            x1, y1, x2, y2 = 0, 0, *size
+        box = (x1, y1, x2, y2)
+        key = (size, box)
+        cached = self.preview_cache.get(canvas)
+        if cached is not None and cached[0] is image and cached[1] == key:
+            preview, photo = cached[2], cached[3]
+        else:
+            source_box = (x1 / sx, y1 / sy, x2 / sx, y2 / sy)
+            preview = image.resize((x2 - x1, y2 - y1), Image.Resampling.LANCZOS,
+                                   box=source_box if tiled else None)
+            photo = ImageTk.PhotoImage(preview, master=canvas)
+            self.preview_cache[canvas] = (image, key, preview, photo)
+        self.preview_by_canvas[canvas] = preview
+        self.preview_origin_by_canvas[canvas] = (x1, y1)
+        canvas.coords("preview_image", left + x1, top + y1)
+        canvas.itemconfigure("preview_image", image=photo)
+
+    def refresh_scrolled_preview(self, canvas):
+        self.preview_scroll_jobs.pop(canvas, None)
+        if self.result is not None and self.drag is None:
+            self.render_preview(canvas)
+
+    def preview_scrolled(self, canvas, scrollbar, first, last):
+        scrollbar.set(first, last)
+        self.draw_navigation()
+        source = self.preview_source_by_canvas.get(canvas)
+        if source is not None and source[2] and canvas not in self.preview_scroll_jobs:
+            self.preview_scroll_jobs[canvas] = self.after_idle(self.refresh_scrolled_preview, canvas)
+
+    def draw_navigation(self):
+        if (self.result is None or self.zoom_canvas is None
+                or not hasattr(self, "right")):
+            return
+        overview = self.left if self.zoom_canvas is self.right else self.right
+        overview.delete("navigation")
+        if (self.zoom <= 1 or self.zoom_canvas not in self.geometry_by_canvas
+                or overview not in self.geometry_by_canvas):
+            return
+        canvas = self.zoom_canvas
+        left, top, sx, sy = self.geometry_by_canvas[canvas]
+        width, height = self.result.original.size
+        x1 = max(0, min(width, (canvas.canvasx(0) - left) / sx))
+        y1 = max(0, min(height, (canvas.canvasy(0) - top) / sy))
+        x2 = max(0, min(width, (canvas.canvasx(canvas.winfo_width()) - left) / sx))
+        y2 = max(0, min(height, (canvas.canvasy(canvas.winfo_height()) - top) / sy))
+        left, top, sx, sy = self.geometry_by_canvas[overview]
+        overview.create_rectangle(left + x1 * sx, top + y1 * sy,
+                                  left + x2 * sx, top + y2 * sy,
+                                  outline="#ff2020", width=3, tags="navigation")
+
+    def start_navigation(self, event):
+        canvas = event.widget
+        if (canvas is self.zoom_canvas or self.busy or self.drag is not None
+                or self.selection_drag is not None or event.state & 0x5):
+            return False
+        items = canvas.find_withtag("navigation")
+        if not items:
+            return False
+        x, y = canvas.canvasx(event.x), canvas.canvasy(event.y)
+        x1, y1, x2, y2 = canvas.coords(items[0])
+        margin = 5
+        if not (x1 - margin <= x <= x2 + margin and y1 - margin <= y <= y2 + margin):
+            return False
+        target = self.zoom_canvas
+        self.navigation_drag = (canvas, x, y, target.canvasx(0), target.canvasy(0))
+        return True
+
+    def move_navigation(self, event):
+        overview, x, y, target_x, target_y = self.navigation_drag
+        if event.widget is not overview:
+            return
+        _, _, overview_sx, overview_sy = self.geometry_by_canvas[overview]
+        _, _, target_sx, target_sy = self.geometry_by_canvas[self.zoom_canvas]
+        region = self.zoom_canvas.cget("scrollregion").split()
+        width, height = float(region[2]) - float(region[0]), float(region[3]) - float(region[1])
+        self.zoom_canvas.xview_moveto((target_x + (overview.canvasx(event.x) - x)
+                                       / overview_sx * target_sx) / width)
+        self.zoom_canvas.yview_moveto((target_y + (overview.canvasy(event.y) - y)
+                                       / overview_sy * target_sy) / height)
+        self.draw_navigation()
+
+    def start_pan(self, event):
+        canvas = event.widget
+        canvas.scan_mark(event.x, event.y)
+        self.pan_drag = {"canvas": canvas, "x": event.x, "y": event.y, "moved": False}
+
+    def move_pan(self, event):
+        if self.pan_drag is None or event.widget is not self.pan_drag["canvas"]:
+            return
+        if abs(event.x - self.pan_drag["x"]) > 3 or abs(event.y - self.pan_drag["y"]) > 3:
+            self.pan_drag["moved"] = True
+        event.widget.scan_dragto(event.x, event.y, gain=1)
+
+    def finish_pan(self, event):
+        if self.pan_drag is None or event.widget is not self.pan_drag["canvas"]:
+            return
+        pan = self.pan_drag
+        self.pan_drag = None
+        if (pan["moved"] or abs(event.x - pan["x"]) > 3 or abs(event.y - pan["y"]) > 3
+                or self.busy or self.result is None or self.drag is not None
+                or self.selection_drag is not None or self.navigation_drag is not None
+                or event.widget not in self.geometry_by_canvas):
+            return
+        canvas = event.widget
+        left, top, sx, sy = self.geometry_by_canvas[canvas]
+        row = row_at_point(self.result, (canvas.canvasx(event.x) - left) / sx,
+                           (canvas.canvasy(event.y) - top) / sy, self.orientation)
+        ranges = self.selected_ranges()
+        if row is None or not any(start <= row < end for start, end in ranges):
+            return
+        boundaries = self.selectable_boundaries()
+        if (len(ranges) != 1 or ranges[0][0] not in boundaries or ranges[0][1] not in boundaries
+                or boundaries.index(ranges[0][1]) - boundaries.index(ranges[0][0]) != 2):
+            self.set_status("Zaznacz dokładnie dwa sąsiadujące pasy, aby je połączyć.")
+            return
+        index = boundaries.index(ranges[0][0])
+        self.remember_edit()
+        self.manual_merges.add(boundaries[index + 1])
+        self.refresh_bands()
+        self.set_busy(False)
+        self.sync_selection()
+        self.variant.set("manual")
+        self.set_status("Połączono pasy bez zmiany obrazu. Cofnij (Ctrl+Z), aby rozdzielić.")
+        self.show_result()
 
     def draw_selection(self, canvas):
         canvas.delete("selection")
@@ -1607,11 +1771,15 @@ class App(tk.Tk):
                                     width=2, tags="selection",
                                     fill="#ffff00" if canvas is self.left else "",
                                     stipple="gray75" if canvas is self.left else "")
+        canvas.tag_raise("navigation")
 
     def change_zoom(self, factor, event=None):
-        if self.result is None or self.drag is not None or self.selection_drag is not None:
+        if (self.result is None or self.drag is not None or self.selection_drag is not None
+                or self.navigation_drag is not None):
             return "break"
-        self.zoom = min(32.0, max(0.25, self.zoom * factor))
+        if event is not None:
+            self.zoom_canvas = event.widget
+        self.zoom = min(128.0, max(0.25, self.zoom * factor))
         anchor = (event.widget, event.x, event.y) if event else None
         self.show_result(anchor)
         return "break"
@@ -1620,23 +1788,57 @@ class App(tk.Tk):
         return self.change_zoom(1.25 if event.delta > 0 else 1 / 1.25, event)
 
     def fit_zoom(self):
-        if self.result is not None and self.drag is None and self.selection_drag is None:
+        if (self.result is not None and self.drag is None and self.selection_drag is None
+                and self.navigation_drag is None):
             self.zoom = 1.0
             self.show_result()
+
+    def select_all(self, event):
+        if (event.widget.winfo_toplevel() is not self
+                or isinstance(event.widget, (tk.Entry, ttk.Entry, tk.Text))
+                or self.busy or self.result is None or self.drag is not None
+                or self.selection_drag is not None or self.navigation_drag is not None):
+            return
+        self.set_selection_ranges([(0, self.result.pixels.shape[0])], 0)
+        self.sync_selection()
+        self.variant.set("manual")
+        self.show_result()
+        return "break"
+
+    def selection_point(self, event):
+        canvas = event.widget
+        left, top, sx, sy = self.geometry_by_canvas[canvas]
+        width, height = self.result.original.size
+        x, y = canvas.canvasx(event.x), canvas.canvasy(event.y)
+        dx = max(left - x, 0, x - (left + width * sx))
+        dy = max(top - y, 0, y - (top + height * sy))
+        if max(dx, dy) >= 10:
+            self.set_selection_ranges([], -1)
+            self.band.set("")
+            self.sync_selection()
+            self.show_result()
+            return None
+        outside = not (left <= x < left + width * sx and top <= y < top + height * sy)
+        x = min(width - 1e-9, max(0, (x - left) / sx))
+        y = min(height - 1e-9, max(0, (y - top) / sy))
+        return row_at_point(self.result, x, y, self.orientation), outside
 
     def start_drag(self, event):
         canvas = event.widget
         if (self.busy or self.result is None or self.selection_drag is not None
                 or canvas not in self.geometry_by_canvas):
             return
+        point = self.selection_point(event)
+        if point is None:
+            return
+        row, outside = point
+        if outside:
+            self.start_selection(event, from_edge=True)
+            return
+        if self.start_navigation(event):
+            return
         if event.state & 0x1:
             self.start_selection(event, from_shift=True)
-            return
-        left, top, sx, sy = self.geometry_by_canvas[canvas]
-        x = (canvas.canvasx(event.x) - left) / sx
-        y = (canvas.canvasy(event.y) - top) / sy
-        row = row_at_point(self.result, x, y, self.orientation)
-        if row is None:
             return
         boundaries = self.selectable_boundaries()
         index = bisect_right(boundaries, row) - 1
@@ -1657,22 +1859,100 @@ class App(tk.Tk):
         drag["index"] = index
         self.drag = drag
 
-    def start_selection(self, event, *, from_shift=False):
+    def choose_split_side(self, event, first_enabled, second_enabled, apply_choice):
+        if self.split_menu is not None:
+            self.split_menu.destroy()
+        menu = tk.Menu(self, tearoff=False)
+        self.split_menu = menu
+        labels = (("Scal do góry", "Scal do dołu") if self.orientation <= 4
+                  else ("Scal w lewo", "Scal w prawo"))
+        for value, label, enabled in zip(("first", "second"), labels,
+                                          (first_enabled, second_enabled)):
+            menu.add_command(label=self.tr(label), command=lambda v=value: apply_choice(v),
+                             state="normal" if enabled else "disabled")
+        menu.add_separator()
+        menu.add_command(label=self.tr("Anuluj"), command=menu.unpost)
+        self.pending_split_popup = (event.widget, menu, event.x_root, event.y_root)
+
+    def split_band(self, event):
         canvas = event.widget
         if (self.busy or self.result is None or self.drag is not None
-                or self.selection_drag is not None or canvas not in self.geometry_by_canvas):
+                or self.selection_drag is not None or self.navigation_drag is not None
+                or canvas not in self.geometry_by_canvas):
+            return "break"
+        point = self.selection_point(event)
+        if point is None:
+            return "break"
+        row, outside = point
+        if outside or event.state & 0x5 or self.selected_ranges() != [(row, row + 1)]:
+            self.start_selection(event)
+            return "break"
+        boundaries = self.selectable_boundaries(use_small_segments=False)
+        index = bisect_right(boundaries, row) - 1
+        start, end = boundaries[index:index + 2]
+        if end - start < 2:
+            messagebox.showinfo(self.tr("Podziel pas"), self.tr("Tego pasa nie można już podzielić."),
+                                parent=self)
+            return "break"
+        reversed_axis = self.orientation in (3, 4, 6, 7)
+        first_cut = row if reversed_axis else row + 1
+        second_cut = row + 1 if reversed_axis else row
+        first_enabled = start < first_cut < end
+        second_enabled = start < second_cut < end
+        result = self.result
+        image = self.manual_image
+        original_boundaries = self.manual_boundaries.copy()
+        original_shifts = self.manual_shifts.copy()
+        original_splits = self.manual_splits.copy()
+        original_merges = self.manual_merges.copy()
+
+        def apply_choice(choice):
+            if (self.busy or self.result is not result or self.manual_image is not image
+                    or self.manual_boundaries != original_boundaries or self.manual_shifts != original_shifts
+                    or self.manual_splits != original_splits or self.manual_merges != original_merges
+                    or self.selected_ranges() != [(row, row + 1)]):
+                self.set_status("Nie można podzielić pasa: obraz lub zaznaczenie uległy zmianie.")
+                return
+            if choice == "first" and first_enabled:
+                cut = first_cut
+            elif choice == "second" and second_enabled:
+                cut = second_cut
+            else:
+                raise ValueError("Nieprawidłowy kierunek podziału pasa.")
+            self.remember_edit()
+            if cut not in self.manual_boundaries:
+                index = bisect_right(self.manual_boundaries, cut) - 1
+                self.manual_boundaries.insert(index + 1, cut)
+                self.manual_shifts.insert(index + 1, self.manual_shifts[index])
+            self.manual_splits.add(cut)
+            self.manual_merges.discard(cut)
+            selected = (start, cut) if row < cut else (cut, end)
+            self.set_selection_ranges([selected], row)
+            self.refresh_bands()
+            self.set_busy(False)
+            self.sync_selection()
+            self.variant.set("manual")
+            self.set_status("Podzielono pas. Cofnij (Ctrl+Z), aby usunąć podział.")
+            self.show_result()
+
+        self.choose_split_side(event, first_enabled, second_enabled, apply_choice)
+        return "break"
+
+    def start_selection(self, event, *, from_shift=False, from_edge=False):
+        canvas = event.widget
+        if (self.busy or self.result is None or self.drag is not None
+                or self.selection_drag is not None or self.navigation_drag is not None
+                or canvas not in self.geometry_by_canvas):
             return
-        left, top, sx, sy = self.geometry_by_canvas[canvas]
-        x = (canvas.canvasx(event.x) - left) / sx
-        y = (canvas.canvasy(event.y) - top) / sy
-        row = row_at_point(self.result, x, y, self.orientation)
-        if row is None:
+        point = self.selection_point(event)
+        if point is None:
             return
+        row, _ = point
         base = self.selected_ranges() if event.state & 0x4 else None
         click_anchor = (self.anchor_row if from_shift and base is None
                         and 0 <= self.anchor_row < self.result.pixels.shape[0] else None)
         self.selection_drag = {"canvas": canvas, "anchor": row, "base": base,
-                               "button": 1 if from_shift else 3,
+                               "button": 1 if from_shift or from_edge else 3,
                                "click_anchor": click_anchor, "moved": False}
         ranges = toggle_range(base, row, row + 1) if base is not None else [(row, row + 1)]
         self.set_selection_ranges(ranges, row)
@@ -1703,6 +1983,20 @@ class App(tk.Tk):
             self.draw_selection(preview)
 
     def finish_selection(self, event):
+        if (event.num == 3 and self.pending_split_popup is not None
+                and event.widget is self.pending_split_popup[0]):
+            _, menu, x, y = self.pending_split_popup
+            self.pending_split_popup = None
+
+            def post_menu():
+                if self.split_menu is menu and menu.winfo_exists():
+                    try:
+                        menu.tk_popup(x, y)
+                    finally:
+                        menu.grab_release()
+
+            self.after_idle(post_menu)
+            return "break"
         if (self.selection_drag is None or event.widget is not self.selection_drag["canvas"]
                 or event.num != self.selection_drag["button"]):
             return
@@ -1718,18 +2012,21 @@ class App(tk.Tk):
     def create_overlay(self, canvas, index, mode):
         if self.result is None or canvas not in self.geometry_by_canvas:
             return None
+        if self.preview_source_by_canvas[canvas][2]:
+            self.render_preview(canvas)
         left, top, sx, sy = self.geometry_by_canvas[canvas]
         preview = self.preview_by_canvas[canvas]
+        preview_x, preview_y = self.preview_origin_by_canvas[canvas]
         photos, items = [], []
         for start, end in self.selected_ranges():
             x1, y1, x2, y2 = rows_box(self.result, start, end, self.orientation)
-            crop = (max(0, int(x1 * sx)), max(0, int(y1 * sy)),
-                    min(preview.width, ceil(x2 * sx)),
-                    min(preview.height, ceil(y2 * sy)))
+            crop = (max(0, int(x1 * sx) - preview_x), max(0, int(y1 * sy) - preview_y),
+                    min(preview.width, ceil(x2 * sx) - preview_x),
+                    min(preview.height, ceil(y2 * sy) - preview_y))
             if crop[2] <= crop[0] or crop[3] <= crop[1]:
                 continue
             photo = ImageTk.PhotoImage(preview.crop(crop), master=canvas)
-            origin_x, origin_y = left + crop[0], top + crop[1]
+            origin_x, origin_y = left + preview_x + crop[0], top + preview_y + crop[1]
             item = canvas.create_image(origin_x, origin_y, image=photo, anchor="nw", tags="drag")
             photos.append(photo)
             items.append((item, origin_x, origin_y))
@@ -1744,6 +2041,9 @@ class App(tk.Tk):
         }
 
     def move_drag(self, event):
+        if self.navigation_drag is not None:
+            self.move_navigation(event)
+            return
         if self.selection_drag is not None and self.selection_drag["button"] == 1:
             self.move_selection(event)
             return
@@ -1772,6 +2072,11 @@ class App(tk.Tk):
                           origin_y + (visual if drag["axis"] == "y" else 0))
 
     def finish_drag(self, event):
+        if self.navigation_drag is not None:
+            if event.widget is self.navigation_drag[0]:
+                self.move_navigation(event)
+                self.navigation_drag = None
+            return
         if self.selection_drag is not None and self.selection_drag["button"] == 1:
             self.finish_selection(event)
             return

@@ -97,6 +97,22 @@ class RepairTests(unittest.TestCase):
         self.assertEqual((shifts, changed), ([200, 200, 200], 2))
         np.testing.assert_array_equal(np.array(aligned), np.roll(np.tile(row, (160, 1, 3)), 200, axis=1))
 
+    def test_whole_image_moves_merged_bands_together_without_losing_relative_shifts(self):
+        rng = np.random.default_rng(42)
+        pixels = rng.integers(0, 256, (96, 128, 3), dtype=np.uint8)
+        image = Image.fromarray(pixels)
+        with patch("repair._row_similarity", return_value=0), \
+                patch("repair._context_shift", return_value=2) as shift:
+            aligned, boundaries, shifts, changed, _ = align_ranges(
+                image, 1, [0, 32, 64, 96], [0, 7, -3], [(0, 96)], [32, 64],
+                "context", 0, whole_image=True, manual_references=((64, 96, -3),),
+                merged_boundaries=(32,))
+        self.assertEqual((boundaries, shifts, changed), ([0, 32, 64, 96], [2, 9, -3], 2))
+        self.assertEqual(shift.call_args.args[1:3], (0, 64))
+        expected = pixels.copy()
+        expected[:64] = np.roll(expected[:64], 2, axis=1)
+        np.testing.assert_array_equal(np.asarray(aligned), expected)
+
     def test_selected_alignment_respects_ten_percent_from_manual_position(self):
         rng = np.random.default_rng(42)
         row = rng.integers(30, 200, (1024, 1), dtype=np.uint8)
