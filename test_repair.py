@@ -102,7 +102,7 @@ class RepairTests(unittest.TestCase):
         pixels = rng.integers(0, 256, (96, 128, 3), dtype=np.uint8)
         image = Image.fromarray(pixels)
         with patch("repair._row_similarity", return_value=0), \
-                patch("repair._context_shift", return_value=2) as shift:
+                patch("repair._context_shift", side_effect=[2, 0]) as shift:
             aligned, boundaries, shifts, changed, _ = align_ranges(
                 image, 1, [0, 32, 64, 96], [0, 7, -3], [(0, 96)], [32, 64],
                 "context", 0, whole_image=True, manual_references=((64, 96, -3),),
@@ -112,6 +112,26 @@ class RepairTests(unittest.TestCase):
         expected = pixels.copy()
         expected[:64] = np.roll(expected[:64], 2, axis=1)
         np.testing.assert_array_equal(np.asarray(aligned), expected)
+
+    def test_whole_image_repeats_until_cycle_and_keeps_best_state(self):
+        images = [Image.new("RGB", (128, 64), (value, value, value)) for value in range(3)]
+        boundaries = [0, 32, 64]
+
+        def alignment_pass(image, orientation, points, shifts, ranges, required, method, direction, **kwargs):
+            value = image.getpixel((0, 0))[0]
+            next_value = 1 if value in (0, 2) else 2
+            return images[next_value], points, [0, next_value], 1, 0
+
+        with patch("repair._align_ranges_pass", side_effect=alignment_pass), \
+                patch("repair._whole_image_quality", side_effect=lambda image, *_: image.getpixel((0, 0))[0]):
+            aligned, points, shifts, changed, _ = align_ranges(
+                images[0], 1, boundaries, [0, 0], [(0, 64)], [32], "context", 0, whole_image=True)
+            self.assertIs(aligned, images[2])
+            self.assertEqual((points, shifts, changed), (boundaries, [0, 2], 2))
+            again, _, _, changed, _ = align_ranges(
+                aligned, 1, points, shifts, [(0, 64)], [32], "context", 0, whole_image=True)
+            self.assertIs(again, aligned)
+            self.assertEqual(changed, 0)
 
     def test_selected_alignment_respects_ten_percent_from_manual_position(self):
         rng = np.random.default_rng(42)

@@ -96,7 +96,7 @@ Matching identifiers and sampling do not guarantee correct tables or image conte
 
 The form has a separate automatic, horizontal, or vertical band orientation setting. It affects detection and repair of every image even when additional alignment is off; the report records the orientation used. The setting is locked during processing.
 
-**Align automatically detected bands** is on by default. It applies the same additional contextual alignment as **Align whole image** for an individual image. The report lists changed and skipped fragments, including the stationary reference fragment. Alignment is approximate and can skip uncertain fragments or introduce artifacts.
+**Align automatically detected bands** is on by default. It applies the same additional contextual alignment as **Align whole image** for an individual image. The report lists the total fragment changes leading to the result and skipped fragments, including the stationary reference fragment. Alignment is approximate and can skip uncertain fragments or introduce artifacts.
 
 **Experimental reconstruction** runs the additional preview variant described below and is off by default. When both options are enabled, experimental reconstruction's own alignment is used and the separate contextual whole-image alignment is skipped; they are different algorithms. The report lists aligned bands, color corrections and interpolated rows. An image without detected band boundaries can still be saved if a clearly empty section is identified and interpolated. Results with interpolated rows are marked with a warning.
 
@@ -140,6 +140,8 @@ Hold **Ctrl** while right-dragging, or use **Ctrl + Shift** while left-dragging,
 
 **Align whole image** works independently of the selection. It considers detected boundaries as well as boundaries and shifts created manually, and groups adjacent matching fragments. The reference is the group with the most manually edited rows or, if none were edited, the largest group. Alignment proceeds outward in both directions. If a connection to a neighbor is uncertain, subsequent fragments on that side are skipped until another manually edited fragment can serve as a new reference.
 
+Whole-image alignment repeats until the result stabilizes, up to eight passes. If changes cycle, it chooses the variant with better agreement at band boundaries; at the pass limit it compares the available variants. A fragment changed more than once can be counted more than once.
+
 Before contextual alignment, the application may also detect repeated wraparound edges near a margin and align them to the image edge, even when the displacement changes within a detected band. This heuristic requires sufficient evidence, does not work for every image, and can mistake an object edge for wraparound. It does not split manually merged bands.
 
 Both buttons protect manually shifted rows: subsequent automatic corrections cannot move them more than 10% of image width, rounded down to whole pixels, from their last manual position. Matches beyond the limit are skipped. A later manual change establishes a new reference position for the edited rows. Undo also restores the previous references; they are cleared when opening another image or reloading the current one.
@@ -156,7 +158,7 @@ Multiple bands can be edited in sequence; the manual variant initially uses the 
 
 ## Limitations
 
-The automatic method attempts to correct brightness and color coefficients before JPEG decoding, then aligns bands using edge similarity. It also detects clear horizontal displacement without a mean brightness change by comparing neighboring rows at block boundaries. This is a heuristic and can miss damage. Coefficient correction supports only certain 8-bit sequential JPEGs without restart markers. Other files receive pixel correction only, which is reported in the application and batch report. Invalid Huffman codes may require approximate interpretation; the application reports their count and the result can contain further artifacts.
+The automatic method attempts to correct brightness and color coefficients before JPEG decoding, then aligns bands using edge similarity. It may also correct some localized brightness jumps within a JPEG row when the coefficients clearly indicate such an error; this does not remove every stripe or recover missing data. It also detects clear horizontal displacement without a mean brightness change by comparing neighboring rows at block boundaries. This is a heuristic and can miss damage. Coefficient correction supports only certain 8-bit sequential JPEGs without restart markers. Other files receive pixel correction only, which is reported in the application and batch report. Invalid Huffman codes may require approximate interpretation; the application reports their count and the result can contain further artifacts.
 
 This is not a full equivalent of JAR or a guarantee of lossless repair. It can miss damage or incorrectly alter a valid region. Reference-based header reconstruction supports only certain sequential three-channel 8-bit JPEGs with one scan, no restart markers, a preserved compatible scan header and an end marker. RAW files are not supported. Shifts wrap pixels around band edges, and colors can be inaccurate. Missing data cannot be recovered.
 

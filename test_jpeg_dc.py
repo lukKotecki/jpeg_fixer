@@ -47,6 +47,34 @@ class JpegDCTests(unittest.TestCase):
         self.assertEqual(invalid_codes, 0)
         self.assertEqual(fixed, original)
 
+    def test_repairs_localized_clipped_dc_without_changing_later_rows(self):
+        pixels = np.full((96, 1024, 3), 160, dtype=np.uint8)
+        pixels[:, 600:] = 80
+        stream = BytesIO()
+        Image.fromarray(pixels).save(stream, format="JPEG", quality=100, subsampling=2)
+        original = stream.getvalue()
+        start, width, height, components, _, tables = _parse(original)
+        scan, suffix = _scan_data(original, start)
+        _, positions, _, end_bit, _ = _decode(
+            scan, width, height, components, tables, all_positions=True)
+        component = components[0]
+        codes = tables[(0, component.dc_table)][1]
+        first, last, diff = positions[(3, component.identifier)][37 * 4 + 1]
+        next_first, next_last, next_diff = positions[(4, component.identifier)][0]
+        damaged = _rewrite_scan(original, scan, start, suffix, [
+            (first, last, _encode_dc(diff + 2048, codes)),
+            (next_first, next_last, _encode_dc(next_diff - 2048, codes)),
+        ], end_bit)
+        with Image.open(BytesIO(damaged)) as image:
+            self.assertGreater(np.asarray(image)[48:64, 600:].mean(), 240)
+        fixed, rows, invalid_codes = correct_dc(damaged)
+        self.assertIn(48, rows)
+        self.assertEqual(invalid_codes, 0)
+        with Image.open(BytesIO(original)) as expected, Image.open(BytesIO(fixed)) as actual:
+            np.testing.assert_array_equal(np.asarray(actual), np.asarray(expected))
+        untouched, rows, _ = correct_dc(original)
+        self.assertEqual((untouched, rows), (original, []))
+
     def test_bad_huffman_code_consumes_17_bits_and_is_reported(self):
         table, _ = _huffman(bytes([1] + [0] * 15), b"\x00")
         reader = BitReader(b"\xff\xff\xff")

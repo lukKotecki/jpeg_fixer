@@ -184,7 +184,7 @@ def _scan_data(data: bytes, start: int):
     raise UnsupportedJPEG("Brak znacznika końca JPEG.")
 
 
-def _decode(data, width, height, components, huffman):
+def _decode(data, width, height, components, huffman, *, all_positions=False):
     max_h = max(c.horizontal for c in components)
     max_v = max(c.vertical for c in components)
     columns = (width + max_h * 8 - 1) // (max_h * 8)
@@ -210,7 +210,7 @@ def _decode(data, width, height, components, huffman):
                         predictors[c.identifier] += diff
                         values[c.identifier][row * c.vertical + v, column * c.horizontal + h] = predictors[c.identifier]
                         key = (row, c.identifier)
-                        if column < 16 and len(positions.get(key, ())) < 16:
+                        if all_positions or (column < 16 and len(positions.get(key, ())) < 16):
                             positions.setdefault(key, []).append((start, reader.tell(), diff))
                         k = 1
                         while k < 64:
@@ -284,10 +284,39 @@ def _rewrite_scan(data, scan, start, suffix, replacements, end_bit):
     return data[:start] + packed + suffix
 
 
+def _localized_dc_rows(values, positions, component, quantizer):
+    if quantizer != 1:
+        return []
+    plane = values[component.identifier]
+    vertical, horizontal = component.vertical, component.horizontal
+    result = []
+    for row in range(1, plane.shape[0] // vertical - 1):
+        blocks = (plane[row * vertical:(row + 1) * vertical]
+                  .reshape(vertical, -1, horizontal).transpose(1, 0, 2).reshape(-1))
+        entries = positions[(row, component.identifier)]
+        candidates = []
+        for index in range(16, len(entries) - 63):
+            diff = entries[index][2]
+            if abs(diff) < 1024:
+                continue
+            tail = blocks[index:]
+            delta = -2048 if diff > 0 else 2048
+            # An 8-bit block with unit DC quantization has a DC range of [-1024, 1016].
+            before = np.mean((tail < -1024) | (tail > 1016))
+            after = np.mean((tail + delta < -1024) | (tail + delta > 1016))
+            if before >= 0.5 and after < 0.2 and after < before * 0.3:
+                candidates.append((before - after, index, delta))
+        if candidates:
+            _, index, delta = max(candidates)
+            result.append((row, index, delta))
+    return result
+
+
 def correct_dc(data: bytes):
     start, width, height, components, quantizers, tables = _parse(data)
     scan, suffix = _scan_data(data, start)
-    values, positions, max_v, end_bit, invalid_codes = _decode(scan, width, height, components, tables)
+    values, positions, max_v, end_bit, invalid_codes = _decode(
+        scan, width, height, components, tables, all_positions=True)
     y = components[0]
     rows = values[y.identifier].shape[0] // y.vertical
     replacements = []
@@ -308,9 +337,23 @@ def correct_dc(data: bytes):
             plane = values[c.identifier]
             delta = -int(np.rint(np.median(plane[row * c.vertical] - plane[row * c.vertical - 1])))
             if delta:
-                replacements.extend(_split_delta(positions[(row, c.identifier)], delta,
+                replacements.extend(_split_delta(positions[(row, c.identifier)][:16], delta,
                                                  tables[(0, c.dc_table)][1]))
         corrected_rows.append(row * max_v * 8)
-    if not replacements:
-        return data, [], invalid_codes
-    return _rewrite_scan(data, scan, start, suffix, replacements, end_bit), corrected_rows, invalid_codes
+    localized = _localized_dc_rows(values, positions, y, quantizers[y.quantizer])
+    if replacements:
+        data = _rewrite_scan(data, scan, start, suffix, replacements, end_bit)
+        if localized:
+            scan, suffix = _scan_data(data, start)
+            values, positions, _, end_bit, _ = _decode(
+                scan, width, height, components, tables, all_positions=True)
+            localized = _localized_dc_rows(values, positions, y, quantizers[y.quantizer])
+    if localized:
+        changes = []
+        codes = tables[(0, y.dc_table)][1]
+        for row, index, delta in localized:
+            changes.extend(_split_delta(positions[(row, y.identifier)][index:index + 16], delta, codes))
+            changes.extend(_split_delta(positions[(row + 1, y.identifier)][:16], -delta, codes))
+            corrected_rows.append(row * max_v * 8)
+        data = _rewrite_scan(data, scan, start, suffix, changes, end_bit)
+    return data, sorted(set(corrected_rows)), invalid_codes

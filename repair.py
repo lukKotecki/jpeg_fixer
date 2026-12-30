@@ -414,6 +414,50 @@ def align_ranges(image: Image.Image, orientation: int, boundaries: list[int],
                  manual_references: tuple[tuple[int, int, int], ...] = (),
                  merged_boundaries: tuple[int, ...] = ()
                  ) -> tuple[Image.Image, list[int], list[int], int, int]:
+    if not whole_image:
+        return _align_ranges_pass(image, orientation, boundaries, shifts, ranges, required, method, direction,
+                                  manual_references=manual_references, merged_boundaries=merged_boundaries)
+
+    states = [(image, boundaries, shifts, 0, 0)]
+    seen = {(tuple(boundaries), tuple(shifts)): 0}
+    for _ in range(8):
+        current_image, current_boundaries, current_shifts, changed, _ = states[-1]
+        result = _align_ranges_pass(
+            current_image, orientation, current_boundaries, current_shifts, ranges,
+            sorted(set(required) | set(current_boundaries[1:-1])), method, direction,
+            whole_image=True, manual_references=manual_references, merged_boundaries=merged_boundaries)
+        next_image, next_boundaries, next_shifts, count, skipped = result
+        if not count:
+            return current_image, current_boundaries, current_shifts, changed, skipped
+        key = (tuple(next_boundaries), tuple(next_shifts))
+        if key in seen:
+            cycle = states[seen[key]:]
+            return max(cycle, key=lambda state: (
+                _whole_image_quality(state[0], orientation, boundaries),
+                tuple(state[2]),
+            ))
+        seen[key] = len(states)
+        states.append((next_image, next_boundaries, next_shifts, changed + count, skipped))
+    return max(states, key=lambda state: (
+        _whole_image_quality(state[0], orientation, boundaries),
+        tuple(state[2]),
+    ))
+
+
+def _whole_image_quality(image: Image.Image, orientation: int, boundaries: list[int]) -> float:
+    raw = image.transpose(_INVERSE_ORIENTATION[orientation]) if orientation != 1 else image
+    pixels = np.asarray(raw.convert("RGB"))
+    weights = [0.299, 0.587, 0.114]
+    return sum(_seam_score(pixels[y - 1] @ weights, pixels[y] @ weights, 0) or 0.0
+               for y in boundaries[1:-1])
+
+
+def _align_ranges_pass(image: Image.Image, orientation: int, boundaries: list[int],
+                       shifts: list[int], ranges: list[tuple[int, int]], required: list[int],
+                       method: str, direction: int, *, whole_image: bool = False,
+                       manual_references: tuple[tuple[int, int, int], ...] = (),
+                       merged_boundaries: tuple[int, ...] = ()
+                       ) -> tuple[Image.Image, list[int], list[int], int, int]:
     if (method not in ("neighbor", "advanced_neighbor", "edge", "context") or direction not in (-1, 0, 1)
             or (direction == 0 and method == "edge") or (method == "context" and direction != 0)
             or (whole_image and method != "context") or orientation not in range(1, 9)):
