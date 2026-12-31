@@ -865,6 +865,38 @@ class App(tk.Tk):
         if name:
             variable.set(name)
 
+    def choose_batch_conflict(self, count):
+        parent = self.batch_window
+        dialog = tk.Toplevel(parent)
+        dialog.title(self.tr("Istniejące pliki wynikowe"))
+        dialog.transient(parent)
+        dialog.resizable(False, False)
+        choice = [None]
+
+        def finish(value):
+            choice[0] = value
+            dialog.destroy()
+
+        dialog.protocol("WM_DELETE_WINDOW", lambda: finish(None))
+        dialog.bind("<Escape>", lambda _event: finish(None))
+        frame = ttk.Frame(dialog, padding=16)
+        frame.pack(fill="both", expand=True)
+        ttk.Label(frame, wraplength=480, justify="left", text=self.tr(
+            "W folderze docelowym znaleziono {count} istniejących plików wynikowych.\n\n"
+            "Zamień nadpisze istniejące wyniki; Pomiń pozostawi je bez zmian; "
+            "Zachowaj zapisze nowe wyniki pod kolejnymi nazwami.", count=count)).pack(anchor="w")
+        buttons = ttk.Frame(frame)
+        buttons.pack(anchor="e", pady=(16, 0))
+        for label, value in (("Zamień", "replace"), ("Pomiń", "skip"),
+                             ("Zachowaj", "keep"), ("Anuluj", None)):
+            ttk.Button(buttons, text=self.tr(label), command=lambda selected=value: finish(selected)).pack(
+                side="left", padx=3)
+        dialog.grab_set()
+        self.wait_window(dialog)
+        if parent is not None and parent.winfo_exists():
+            parent.grab_set()
+        return choice[0]
+
     def start_batch(self):
         source_text, destination_text = self.batch_source.get().strip(), self.batch_destination.get().strip()
         if not source_text or not destination_text:
@@ -893,18 +925,11 @@ class App(tk.Tk):
             messagebox.showerror(self.tr("Błąd folderu"), translate_detail(self.language, str(error)),
                                  parent=self.batch_window)
             return
-        overwrite_existing = False
+        conflict_choice = "skip"
         if existing_outputs:
-            overwrite_choice = messagebox.askyesnocancel(
-                self.tr("Istniejące pliki wynikowe"),
-                self.tr("W folderze docelowym znaleziono {count} istniejących plików wynikowych.\n\n"
-                        "Tak — nadpisz istniejące pliki.\n"
-                        "Nie — pomiń istniejące pliki i napraw tylko pozostałe zdjęcia.\n"
-                        "Anuluj — przerwij bez zmian.", count=len(existing_outputs)),
-                parent=self.batch_window)
-            if overwrite_choice is None:
+            conflict_choice = self.choose_batch_conflict(len(existing_outputs))
+            if conflict_choice is None:
                 return
-            overwrite_existing = overwrite_choice
         self.batch_stop_event = threading.Event()
         self.batch_messages = queue.Queue()
         self.batch_report_entries = []
@@ -935,7 +960,8 @@ class App(tk.Tk):
             lambda index, total, name: messages.put(("starting", index, total, name)),
             lambda entry: messages.put(("entry", entry)), auto_align=auto_align, advanced=advanced,
             language=self.language, band_orientation=self.batch_band_orientation,
-            sensitive_detection=sensitive_detection, overwrite_existing=overwrite_existing)
+            sensitive_detection=sensitive_detection, overwrite_existing=conflict_choice == "replace",
+            keep_existing=conflict_choice == "keep")
         self.after(50, self.check_batch)
 
     def stop_batch(self):

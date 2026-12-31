@@ -100,7 +100,7 @@ The form has a separate automatic, horizontal, or vertical band orientation sett
 
 **Align automatically detected bands** is on by default. It applies the same additional contextual alignment as **Align whole image** for an individual image. The report lists the total fragment changes leading to the result and skipped fragments, including the stationary reference fragment. Alignment is approximate and can skip uncertain fragments or introduce artifacts.
 
-If the output folder already contains files matching the selected photos' output names, a prompt appears before processing: **Yes** overwrites them, **No** skips them and repairs only the remaining photos, and **Cancel** stops without changes.
+If the output folder already contains files matching the selected photos' output names, a prompt appears before processing: **Replace** overwrites existing results, **Skip** skips them, **Keep both** saves new results under numbered names such as `photo_auto (1).jpg`, and **Cancel** stops without changes. Source files are not overwritten, including when both folders are the same.
 
 Wrapped-margin correction drops isolated shifts that conflict with the dominant shifts of neighboring fragments.
 
@@ -114,7 +114,7 @@ Results are written as processing proceeds, with an `_auto` suffix and the origi
 
 After completion or stopping, **Show report** displays each file's status, output path and details. Selecting a row shows the full description. A filter shows errors, warnings, skipped and unprocessed files. Results saved despite detected limitations or possible loss of detail are marked as saved with a warning; the CSV also lists unprocessed files. A saved result is not proof of a successful reconstruction. Inspect all results, including those without warnings.
 
-Files with no detected band boundaries and no other applied corrections are copied unchanged to the output folder under their original names, without recompression. The report marks them as “copied”; the originals remain in place. If analysis encountered limitations, the status also includes a warning. A lack of detected bands does not guarantee that an image is undamaged. Existing output files are skipped by default unless overwrite was selected. The “saved or copied” summary includes both kinds of outputs. Errors and limitations are recorded in the report. Only the selected folder is processed, not subfolders.
+Files with no detected band boundaries and no other applied corrections are copied unchanged to the output folder under their original names, without recompression; **Keep both** numbers a conflicting copy. The report marks them as “copied”; the originals remain in place. If analysis encountered limitations, the status also includes a warning. A lack of detected bands does not guarantee that an image is undamaged. Existing output files are skipped by default unless replacement or keeping both was selected. The “saved or copied” summary includes both kinds of outputs. Errors and limitations are recorded in the report. Only the selected folder is processed, not subfolders.
 
 ### Experimental reconstruction
 

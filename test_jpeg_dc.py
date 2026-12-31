@@ -156,6 +156,59 @@ class JpegDCTests(unittest.TestCase):
                 row = next(csv.DictReader(stream))
             self.assertEqual((row["status"], row["wynik"]), ("zapisano", "photo_auto.jpg"))
 
+    def test_batch_keeps_existing_reconstructions_and_numbers_new_results(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / "source", root / "output"
+            source.mkdir()
+            output.mkdir()
+            photo = source / "photo.jpg"
+            photo.write_bytes(b"input")
+            for name in ("photo_auto.jpg", "photo_auto (1).jpg"):
+                (output / name).write_bytes(name.encode())
+            image = Image.new("RGB", (64, 64), (90, 100, 110))
+            result = Result(image, image, image, [32], [0], False, np.asarray(image), b"")
+            with patch("batch.repair", return_value=result):
+                for number in (2, 3):
+                    report, saved, skipped, errors = batch_repair(
+                        [photo], output, lambda *_: None, keep_existing=True)
+                    self.assertEqual((saved, skipped, errors), (1, 0, 0))
+                    with report.open(encoding="utf-8-sig", newline="") as stream:
+                        self.assertEqual(next(csv.DictReader(stream))["wynik"], f"photo_auto ({number}).jpg")
+                    with Image.open(output / f"photo_auto ({number}).jpg") as saved_image:
+                        self.assertEqual(saved_image.size, image.size)
+            self.assertEqual((output / "photo_auto.jpg").read_bytes(), b"photo_auto.jpg")
+            self.assertEqual((output / "photo_auto (1).jpg").read_bytes(), b"photo_auto (1).jpg")
+            self.assertEqual(photo.read_bytes(), b"input")
+
+    def test_batch_keep_numbers_unchanged_copy_and_protects_inputs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            original = root / "photo.jpg"
+            Image.new("RGB", (64, 64), "red").save(original)
+            original_bytes = original.read_bytes()
+            report, saved, skipped, errors = batch_repair(
+                [original], root, lambda *_: None, keep_existing=True)
+            self.assertEqual((saved, skipped, errors), (1, 0, 0))
+            self.assertEqual((root / "photo (1).jpg").read_bytes(), original_bytes)
+            self.assertEqual(original.read_bytes(), original_bytes)
+            with report.open(encoding="utf-8-sig", newline="") as stream:
+                self.assertEqual(next(csv.DictReader(stream))["wynik"], "photo (1).jpg")
+
+            other = root / "photo_auto.jpg"
+            other.write_bytes(b"another input")
+            image = Image.new("RGB", (64, 64), "blue")
+            result = Result(image, image, image, [32], [0], False, np.asarray(image), b"")
+            with patch("batch.repair", return_value=result):
+                report, saved, skipped, errors = batch_repair(
+                    [original, other], root, lambda *_: None, overwrite_existing=True)
+            self.assertEqual((saved, skipped, errors), (1, 1, 0))
+            self.assertEqual(other.read_bytes(), b"another input")
+            self.assertEqual(original.read_bytes(), original_bytes)
+            with report.open(encoding="utf-8-sig", newline="") as stream:
+                self.assertEqual(next(csv.DictReader(stream))["szczegoly"],
+                                 "Plik źródłowy nie został nadpisany.")
+
     def test_batch_does_not_overwrite_existing_copy_and_reports_warning(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

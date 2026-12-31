@@ -26,6 +26,21 @@ def _csv_text(value: str) -> str:
     return "'" + value if value.startswith(("=", "+", "-", "@", "\t", "\r")) else value
 
 
+def _open_batch_output(output: Path, source_paths: set[Path], *,
+                       overwrite_existing: bool, keep_existing: bool):
+    candidate = output
+    number = 0
+    while True:
+        mode = "wb" if overwrite_existing and candidate.resolve() not in source_paths else "xb"
+        try:
+            return candidate, candidate.open(mode)
+        except FileExistsError:
+            if not keep_existing:
+                raise
+            number += 1
+            candidate = output.with_name(f"{output.stem} ({number}){output.suffix}")
+
+
 def batch_repair(files: list[Path], destination: Path,
                  progress: Callable[[int, int, str], None],
                  stop_requested: Callable[[], bool] | None = None,
@@ -33,17 +48,19 @@ def batch_repair(files: list[Path], destination: Path,
                  report_entry: Callable[[tuple[str, str, str, str]], None] | None = None,
                  *, auto_align: bool = False, advanced: bool = False, language: str = "pl",
                  band_orientation: str = "auto", sensitive_detection: bool = False,
-                 overwrite_existing: bool = False
+                 overwrite_existing: bool = False, keep_existing: bool = False
                  ) -> tuple[Path, int, int, int]:
     if language not in ("en", "pl"):
         raise ValueError("Unsupported language")
     if band_orientation not in ("auto", "horizontal", "vertical"):
         raise ValueError("Nieprawidłowa orientacja pasów.")
-    if not isinstance(overwrite_existing, bool):
+    if (not isinstance(overwrite_existing, bool) or not isinstance(keep_existing, bool)
+            or overwrite_existing and keep_existing):
         raise ValueError("Nieprawidłowy tryb nadpisywania.")
     def tr(message, **values):
         return translate(language, message, **values)
 
+    source_paths = {path.resolve() for path in files}
     report = destination / f"jpeg_fixer_raport_{time.time_ns()}.csv"
     saved = skipped = errors = 0
     with report.open("x", encoding="utf-8-sig", newline="") as stream:
@@ -69,7 +86,7 @@ def batch_repair(files: list[Path], destination: Path,
                 starting(index, len(files), path.name)
             output = destination / f"{path.stem}_auto{path.suffix}"
             try:
-                if not overwrite_existing:
+                if not overwrite_existing and not keep_existing:
                     existing = existing_batch_outputs([path], destination)
                     if existing:
                         skipped += 1
@@ -110,8 +127,9 @@ def batch_repair(files: list[Path], destination: Path,
                         (advanced_result is None or not (advanced_result.aligned_bands
                                                          or advanced_result.reconstructed_rows))):
                     output = destination / path.name
-                    mode = "wb" if overwrite_existing and output.resolve() != path.resolve() else "xb"
-                    with path.open("rb") as source, output.open(mode) as target:
+                    output, target = _open_batch_output(
+                        output, source_paths, overwrite_existing=overwrite_existing, keep_existing=keep_existing)
+                    with target, path.open("rb") as source:
                         shutil.copyfileobj(source, target)
                     saved += 1
                     status = tr("przeniesiono z ostrzeżeniem"
@@ -143,7 +161,9 @@ def batch_repair(files: list[Path], destination: Path,
                             image = candidate
                         details += tr("; dodatkowe wyrównanie: zmieniono {changed}, pominięto {skipped}",
                                       changed=changed, skipped=unchanged)
-                    with output.open("wb" if overwrite_existing else "xb") as target:
+                    output, target = _open_batch_output(
+                        output, source_paths, overwrite_existing=overwrite_existing, keep_existing=keep_existing)
+                    with target:
                         save_jpeg(image, target)
                     saved += 1
                     status = tr("zapisano z ostrzeżeniem"
@@ -155,7 +175,8 @@ def batch_repair(files: list[Path], destination: Path,
             except FileExistsError:
                 skipped += 1
                 status, output_name = tr("pominięto"), output.name
-                details = tr("Plik wynikowy już istnieje; nie został nadpisany.")
+                details = tr("Plik źródłowy nie został nadpisany.") if output.resolve() in source_paths else tr(
+                    "Plik wynikowy już istnieje; nie został nadpisany.")
             except (OSError, ValueError, MemoryError) as error:
                 errors += 1
                 status, output_name = tr("błąd"), ""

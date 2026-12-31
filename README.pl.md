@@ -92,7 +92,7 @@ Opcjonalne **Czułe wykrywanie pasów (eksperymentalne)** sprawdza każdy wiersz
 
 Opcja **Wyrównaj automatycznie wykryte pasy** jest domyślnie zaznaczona. Aplikacja dodatkowo dopasowuje wykryte pasy, tak jak przycisk **Wyrównaj całe zdjęcie** dla pojedynczego zdjęcia. Raport podaje łączną liczbę zmian fragmentów prowadzących do wyniku oraz liczbę pominiętych fragmentów, w tym nieruchomy fragment odniesienia. Dopasowanie jest przybliżone i może pominąć niepewne fragmenty lub wprowadzić artefakty.
 
-Jeśli folder wynikowy zawiera już pliki o nazwach wyników dla wybranych zdjęć, przed rozpoczęciem pojawi się pytanie: **Tak** nadpisuje istniejące pliki, **Nie** pomija je i naprawia tylko pozostałe zdjęcia, a **Anuluj** przerywa bez zmian.
+Jeśli folder wynikowy zawiera już pliki o nazwach wyników dla wybranych zdjęć, przed rozpoczęciem pojawi się pytanie: **Zamień** nadpisuje istniejące wyniki, **Pomiń** pomija je, **Zachowaj** zapisuje nowy wynik pod kolejną nazwą, np. `zdjęcie_auto (1).jpg`, a **Anuluj** przerywa bez zmian. Pliki źródłowe nie są nadpisywane, również gdy foldery są takie same.
 
 Przy wykrywaniu zawiniętych marginesów odrzucane są odosobnione przesunięcia niespójne z dominującym przesunięciem sąsiednich fragmentów.
 
@@ -106,7 +106,7 @@ Wyniki są zapisywane na bieżąco we wskazanym folderze, z sufiksem `_auto` i o
 
 Po zakończeniu lub zatrzymaniu wybierz **Pokaż raport**, aby zobaczyć status, plik wynikowy i szczegóły każdego zdjęcia. Kliknięcie wiersza pokazuje pełny opis; filtr pozwala wyświetlić błędy, ostrzeżenia, pliki pominięte i nieprzetworzone. Jeśli wynik zapisano mimo wykrytych ograniczeń lub możliwej utraty szczegółów, jest oznaczony jako „zapisano z ostrzeżeniem”. Lista nieprzetworzonych plików znajduje się również w raporcie CSV. Zapis wyniku nie potwierdza prawidłowej rekonstrukcji — zdjęcia trzeba ocenić wizualnie, również te bez ostrzeżeń.
 
-Pliki bez wykrytych granic pasów i bez innych zastosowanych poprawek są kopiowane do folderu wynikowego pod oryginalną nazwą, bez ponownej kompresji. W raporcie mają status „przeniesiono”; oryginały pozostają na miejscu. Jeśli analiza napotkała ograniczenia, status zawiera także ostrzeżenie. Brak wykrytych pasów nie gwarantuje, że zdjęcie jest nieuszkodzone. Istniejące pliki wynikowe są domyślnie pomijane, chyba że wybrano ich nadpisanie. Podsumowanie „zapisano lub przeniesiono” obejmuje oba rodzaje wyników. Błędy i ograniczenia są zapisywane w raporcie. Przetwarzany jest tylko wybrany folder, bez podfolderów.
+Pliki bez wykrytych granic pasów i bez innych zastosowanych poprawek są kopiowane do folderu wynikowego pod oryginalną nazwą, bez ponownej kompresji; przy opcji **Zachowaj** kolidująca kopia dostaje kolejny numer. W raporcie mają status „przeniesiono”; oryginały pozostają na miejscu. Jeśli analiza napotkała ograniczenia, status zawiera także ostrzeżenie. Brak wykrytych pasów nie gwarantuje, że zdjęcie jest nieuszkodzone. Istniejące pliki wynikowe są domyślnie pomijane, chyba że wybrano ich zamianę lub zachowanie obu wersji. Podsumowanie „zapisano lub przeniesiono” obejmuje oba rodzaje wyników. Błędy i ograniczenia są zapisywane w raporcie. Przetwarzany jest tylko wybrany folder, bez podfolderów.
 
 ### Rekonstrukcja eksperymentalna
 

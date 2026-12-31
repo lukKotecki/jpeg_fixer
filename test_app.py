@@ -2038,24 +2038,57 @@ class BandInteractionTests(unittest.TestCase):
             self.assertEqual(app.batch_source.get(), str(source))
             self.assertEqual(app.batch_destination.get(), str(output))
             existing_output = (output / "photo_auto.jpg").read_bytes()
-            with patch("app.messagebox.askyesnocancel", return_value=False) as confirm, \
+            with patch.object(app, "choose_batch_conflict", return_value=None) as confirm, \
+                    patch("app.batch_repair") as process:
+                app.batch_start_button.invoke()
+            confirm.assert_called_once_with(1)
+            process.assert_not_called()
+            with patch.object(app, "choose_batch_conflict", return_value="skip") as confirm, \
                     patch("batch.repair") as skipped_repair:
                 app.batch_start_button.invoke()
                 self.wait_for(app, lambda: not app.busy)
-            confirm.assert_called_once()
+            confirm.assert_called_once_with(1)
             skipped_repair.assert_not_called()
-            self.assertIn("Nie — pomiń istniejące pliki", confirm.call_args.args[1])
             self.assertIn("pominięto: 1", app.batch_progress_text.get())
             self.assertEqual((output / "photo_auto.jpg").read_bytes(), existing_output)
-            with patch("app.messagebox.askyesnocancel", return_value=True) as confirm, \
+            with patch.object(app, "choose_batch_conflict", return_value="keep") as confirm, \
                     patch("app.batch_repair", wraps=batch_repair) as process:
                 app.batch_start_button.invoke()
                 self.wait_for(app, lambda: not app.busy)
-            confirm.assert_called_once()
+            confirm.assert_called_once_with(1)
+            self.assertTrue(process.call_args.kwargs["keep_existing"])
+            self.assertEqual((output / "photo_auto.jpg").read_bytes(), existing_output)
+            self.assertTrue((output / "photo_auto (1).jpg").is_file())
+            with patch.object(app, "choose_batch_conflict", return_value="replace") as confirm, \
+                    patch("app.batch_repair", wraps=batch_repair) as process:
+                app.batch_start_button.invoke()
+                self.wait_for(app, lambda: not app.busy)
+            confirm.assert_called_once_with(1)
             process.assert_called_once()
             self.assertTrue(process.call_args.kwargs["overwrite_existing"])
             self.assertIn("zapisano lub przeniesiono: 1", app.batch_progress_text.get())
             app.close_batch()
+
+    def test_batch_conflict_dialog_offers_localized_choices(self):
+        app = self.make_app()
+        app.run_batch()
+        for language, labels in (("pl", ["Zamień", "Pomiń", "Zachowaj", "Anuluj"]),
+                                 ("en", ["Replace", "Skip", "Keep both", "Cancel"])):
+            app.language = language
+            observed = []
+
+            def choose_keep():
+                dialog = next(widget for widget in app.batch_window.winfo_children()
+                              if isinstance(widget, tk.Toplevel))
+                buttons = dialog.winfo_children()[0].winfo_children()[-1].winfo_children()
+                observed.extend(button.cget("text") for button in buttons)
+                buttons[2].invoke()
+
+            app.after(10, choose_keep)
+            self.assertEqual(app.choose_batch_conflict(1), "keep")
+            self.assertEqual(observed, labels)
+            self.assertEqual(app.grab_current(), app.batch_window)
+        app.close_batch()
 
     def test_batch_form_optional_alignment_applies_and_locks_option(self):
         app = self.make_app()

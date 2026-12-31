@@ -113,13 +113,14 @@ EN = {
         "Images without detected bands are copied unchanged; existing output files are skipped by default.",
     "Istniejące pliki wynikowe": "Existing output files",
     "W folderze docelowym znaleziono {count} istniejących plików wynikowych.\n\n"
-    "Tak — nadpisz istniejące pliki.\n"
-    "Nie — pomiń istniejące pliki i napraw tylko pozostałe zdjęcia.\n"
-    "Anuluj — przerwij bez zmian.":
+    "Zamień nadpisze istniejące wyniki; Pomiń pozostawi je bez zmian; "
+    "Zachowaj zapisze nowe wyniki pod kolejnymi nazwami.":
         "{count} existing output files were found in the destination folder.\n\n"
-        "Yes — overwrite existing files.\n"
-        "No — skip existing files and repair only the remaining photos.\n"
-        "Cancel — stop without making changes.",
+        "Replace overwrites existing results; Skip leaves them unchanged; "
+        "Keep both saves new results under numbered names.",
+    "Zamień": "Replace",
+    "Pomiń": "Skip",
+    "Zachowaj": "Keep both",
     "Wybierz oba foldery i rozpocznij naprawę.": "Select both folders and start the repair.",
     "Rozpocznij": "Start",
     "Zatrzymaj": "Stop",
@@ -315,6 +316,7 @@ EN = {
         "; additional alignment: changed {changed}, skipped {skipped}",
     "; wynik wymaga oceny wizualnej": "; the result requires visual inspection",
     "Plik wynikowy już istnieje; nie został nadpisany.": "The output file already exists; it was not overwritten.",
+    "Plik źródłowy nie został nadpisany.": "The source file was not overwritten.",
     "{error}. Jeśli plik wynikowy powstał, może być niekompletny.":
         "{error}. If an output file was created, it may be incomplete.",
 }
