@@ -312,7 +312,7 @@ def _localized_dc_rows(values, positions, component, quantizer):
     return result
 
 
-def correct_dc(data: bytes):
+def correct_dc(data: bytes, *, allow_localized: bool = False):
     start, width, height, components, quantizers, tables = _parse(data)
     scan, suffix = _scan_data(data, start)
     values, positions, max_v, end_bit, invalid_codes = _decode(
@@ -340,7 +340,8 @@ def correct_dc(data: bytes):
                 replacements.extend(_split_delta(positions[(row, c.identifier)][:16], delta,
                                                  tables[(0, c.dc_table)][1]))
         corrected_rows.append(row * max_v * 8)
-    localized = _localized_dc_rows(values, positions, y, quantizers[y.quantizer])
+    localized = (_localized_dc_rows(values, positions, y, quantizers[y.quantizer])
+                 if allow_localized else [])
     if replacements:
         data = _rewrite_scan(data, scan, start, suffix, replacements, end_bit)
         if localized:

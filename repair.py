@@ -444,6 +444,13 @@ def align_ranges(image: Image.Image, orientation: int, boundaries: list[int],
         return _align_ranges_pass(image, orientation, boundaries, shifts, ranges, required, method, direction,
                                   manual_references=manual_references, merged_boundaries=merged_boundaries)
 
+    def best_state(candidates):
+        points = sorted(set(boundaries).union(*(state[1] for state in candidates)))
+        return max(candidates, key=lambda state: (
+            _whole_image_quality(state[0], orientation, points),
+            tuple(state[2]),
+        ))
+
     states = [(image, boundaries, shifts, 0, 0)]
     seen = {(tuple(boundaries), tuple(shifts)): 0}
     for _ in range(8):
@@ -457,17 +464,10 @@ def align_ranges(image: Image.Image, orientation: int, boundaries: list[int],
             return current_image, current_boundaries, current_shifts, changed, skipped
         key = (tuple(next_boundaries), tuple(next_shifts))
         if key in seen:
-            cycle = states[seen[key]:]
-            return max(cycle, key=lambda state: (
-                _whole_image_quality(state[0], orientation, boundaries),
-                tuple(state[2]),
-            ))
+            return best_state(states[seen[key]:])
         seen[key] = len(states)
         states.append((next_image, next_boundaries, next_shifts, changed + count, skipped))
-    return max(states, key=lambda state: (
-        _whole_image_quality(state[0], orientation, boundaries),
-        tuple(state[2]),
-    ))
+    return best_state(states)
 
 
 def _whole_image_quality(image: Image.Image, orientation: int, boundaries: list[int]) -> float:

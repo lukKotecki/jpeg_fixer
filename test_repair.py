@@ -170,6 +170,45 @@ class RepairTests(unittest.TestCase):
             self.assertIs(again, aligned)
             self.assertEqual(changed, 0)
 
+    def test_whole_image_cycle_scores_boundaries_discovered_during_alignment(self):
+        rng = np.random.default_rng(128)
+        row = rng.integers(30, 200, (512, 1), dtype=np.uint8)
+        clean = np.tile(row, (64, 1, 3))
+        bad = clean.copy()
+        bad[:16] = np.roll(bad[:16], 80, axis=1)
+        good = clean.copy()
+        noise = rng.integers(-45, 46, (512, 1))
+        good[32:] = np.clip(good[32:].astype(int) + noise, 0, 255)
+        images = [Image.fromarray(clean), Image.fromarray(bad), Image.fromarray(good)]
+        split = [0, 16, 32, 64]
+
+        def alignment_pass(image, orientation, points, shifts, ranges, required, method, direction, **kwargs):
+            if image is images[0] or image is images[2]:
+                return images[1], split, [80, 0, 0], 1, 0
+            return images[2], split, [0, 0, 0], 1, 0
+
+        with patch("repair._align_ranges_pass", side_effect=alignment_pass):
+            aligned, points, shifts, _, _ = align_ranges(
+                images[0], 1, [0, 32, 64], [0, 0], [(0, 64)], [32],
+                "context", 0, whole_image=True)
+        self.assertIs(aligned, images[2])
+        self.assertEqual((points, shifts), (split, [0, 0, 0]))
+
+        calls = 0
+
+        def nonconverging_pass(image, orientation, points, shifts, ranges, required, method, direction, **kwargs):
+            nonlocal calls
+            calls += 1
+            return images[1 if calls % 2 else 2], split, [calls, 0, 0], 1, 0
+
+        with patch("repair._align_ranges_pass", side_effect=nonconverging_pass):
+            aligned, points, _, _, _ = align_ranges(
+                Image.new("RGB", (512, 64)), 1, [0, 32, 64], [0, 0], [(0, 64)],
+                [32], "context", 0, whole_image=True)
+        self.assertEqual(calls, 8)
+        self.assertIs(aligned, images[2])
+        self.assertEqual(points, split)
+
     def test_selected_alignment_respects_ten_percent_from_manual_position(self):
         rng = np.random.default_rng(42)
         row = rng.integers(30, 200, (1024, 1), dtype=np.uint8)

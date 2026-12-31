@@ -67,7 +67,11 @@ class JpegDCTests(unittest.TestCase):
         ], end_bit)
         with Image.open(BytesIO(damaged)) as image:
             self.assertGreater(np.asarray(image)[48:64, 600:].mean(), 240)
-        fixed, rows, invalid_codes = correct_dc(damaged)
+        default_result, default_rows, default_invalid_codes = correct_dc(damaged)
+        self.assertEqual(default_result, damaged)
+        self.assertEqual(default_rows, [])
+        self.assertEqual(default_invalid_codes, 0)
+        fixed, rows, invalid_codes = correct_dc(damaged, allow_localized=True)
         self.assertIn(48, rows)
         self.assertEqual(invalid_codes, 0)
         with Image.open(BytesIO(original)) as expected, Image.open(BytesIO(fixed)) as actual:
